@@ -1,0 +1,223 @@
+# 國小六年級 Spelling Bee 教材與單字題庫數位化追蹤表 (source_manifest.log)
+
+⚡ 0. 當下狀態快照 (TL;DR Current Snapshot)
+--------------------------------------------------------------------------------
+- 建立日期：2026-11-01
+- 最後更新：2026-11-28
+- 當前狀態：原 Spelling Bee 100 單字 + 課本複習詞庫（Discover 3 U13~U18 120 詞 & Reading with Writing 6 U5~U12 64 詞，合計 284 筆）數位化 100% 完工並通過自動化驗收
+- 適用對象：使用者（Rex 國小六年級）、維護 AI Agent、英語教學人員
+- 線上網址：https://ddd8836203.github.io/tiger_spelling_bee_6/
+- 本地測試：http://localhost:8086 / http://192.168.0.156:8086
+- 原始教材：岱奇美語 Tiger English Academy —《3B Spelling Bee Words》＋ 學期課本《Discover 3 (U13~U18)》、《Reading with Writing 6 (U5~U12)》
+- 下一步待辦 (Next Actions)：
+  1. 定期檢閱 Rex 雲端錯題紀錄，維持 284 詞高頻熟練度。
+  2. 依據競賽與每週單元考反饋持續微調諧音記憶錨點。
+--------------------------------------------------------------------------------
+
+🧭 一、錨點索引大綱 (Indexed Outline — 標題 + 一句話結論)
+--------------------------------------------------------------------------------
+- [#MAN-1] 原始教材與題庫資產清冊總覽：收錄實體單字表圖檔、文字轉錄檔、分塊邏輯規範、`data.js` 與課本詞庫 `data_courses.js`。
+- [#MAN-2] 十關卡動漫主題與單字範圍配置總表：Level 1~10 各 10 詞動漫主題短文與情境對照。
+- [#MAN-3] 1~100 號單字完整明細與分塊狀態清冊：收錄全數 100 題英文單字、分塊結構、中文釋義與音節拆解。
+- [#MAN-4] 動漫回饋台詞庫清冊：收錄答對 7 句與答錯 6 句之四大動漫角色激勵語錄。
+- [#MAN-5] 待優化項目與後續教材校對 Checklist：包含長詞響應式檢驗、186 支微音檔、分塊微調與課本 184 詞校對清單。
+- [#MAN-6] 學期課本詞庫（Discover 3 U13~U18 + Reading with Writing 6 U5~U12）14 單元 184 詞清冊：記錄 ID 101~284 完整單元配置、跨課重複詞與專有名詞清單。
+
+================================================================================
+📖 二、單一真實來源細節 (Single-Source Detailed Specifications)
+================================================================================
+
+### [#MAN-1] 原始教材與題庫資產清冊總覽 (Overview Matrix)
+
+| 編號 | 檔案路徑 | 檔案性質 | 檔案大小 | 內容描述與用途 | 狀態 |
+| :---: | :--- | :--- | :---: | :--- | :---: |
+| **01** | `單字/Tiger_spelling bee 六年級.HEIC` | 原始影像 | 1.45 MB | 岱奇美語 3B Spelling Bee 100 單字實體紙本翻拍原圖 | ✅ 已歸檔 |
+| **02** | `單字/Tiger_spelling bee 六年級.txt` | 純文字清單 | 1.81 KB | 1~100 號單字依序排列之純文字基準檔（A~Z 分批排列） | ✅ 已校對 |
+| **03** | `phonics_chunking_logic.md` | 教研規範 | 26.3 KB | 國小一～六年級英文單字拼讀分塊邏輯規範 (v2.0) | ✅ 已建立 |
+| **04** | `data.js` | 前端題庫 | 24.6 KB | 10 關動漫故事 + 100 單字物件（含分塊、字義、諧音、Emoji、chunks） | ✅ 線上運作中 |
+| **05** | `audio/chunks/` | 微音檔資產 | 2.78 MB | 186 支經 40ms DSP 降噪切除之自然發音微音檔 (.wav) | ✅ 已上線 |
+| **06** | `data/chunk_audio_map.js` | 音訊查找表 | 6.2 KB | 186 支微音檔與單字 chunks 之映射對照表 | ✅ 已上線 |
+
+---
+
+### [#MAN-2] 十關卡動漫主題與單字範圍配置總表 (Level 1 ~ Level 10 Matrix)
+
+| 關卡 | 動漫主題 | 題號範圍 | 包含單字清單 (10 詞) | 故事朗讀與中譯 |
+| :---: | :--- | :---: | :--- | :---: |
+| **Level 1** | 海賊王 (One Piece) | `#01 ~ #10` | `absolute`, `applesauce`, `carefree`, `course`, `fortune`, `greenhouse`, `kingdom`, `magnet`, `mistreat`, `noble` | ✅ 完整配置 |
+| **Level 2** | 名偵探柯南 (Detective Conan) | `#11 ~ #20` | `operate`, `pollute`, `proper`, `royal`, `seize`, `snowstorm`, `style`, `tease`, `twice`, `wander` | ✅ 完整配置 |
+| **Level 3** | 鬼滅之刃 (Demon Slayer) | `#21 ~ #30` | `actual`, `astray`, `clump`, `crystal`, `fountain`, `otherwise`, `prefer`, `recent`, `sailor`, `shoplift` | ✅ 完整配置 |
+| **Level 4** | 藍色監獄 (Blue Lock) | `#31 ~ #40` | `handsome`, `liberty`, `meaning`, `misuse`, `observe`, `oriole`, `powder`, `provide`, `rumble`, `servant` | ✅ 完整配置 |
+| **Level 5** | 海賊王 (One Piece) | `#41 ~ #50` | `sputter`, `surface`, `temple`, `union`, `wealth`, `adopt`, `awful`, `cobweb`, `egret`, `gentle` | ✅ 完整配置 |
+| **Level 6** | 名偵探柯南 (Detective Conan) | `#51 ~ #60` | `hollow`, `limit`, `metal`, `moral`, `occur`, `steady`, `sweat`, `thief`, `usual`, `whenever` | ✅ 完整配置 |
+| **Level 7** | 鬼滅之刃 (Demon Slayer) | `#61 ~ #70` | `amiss`, `bloodhound`, `concern`, `farther`, `glory`, `honest`, `location`, `midnight`, `motion`, `odor` | ✅ 完整配置 |
+| **Level 8** | 藍色監獄 (Blue Lock) | `#71 ~ #80` | `pause`, `prevent`, `reduce`, `scatter`, `silkworm`, `straight`, `tangle`, `thigh`, `vapor`, `wound` | ✅ 完整配置 |
+| **Level 9** | 海賊王 (One Piece) | `#81 ~ #90` | `anew`, `capture`, `conduct`, `fiber`, `godfather`, `joined`, `loose`, `mink`, `murder`, `oneself` | ✅ 完整配置 |
+| **Level 10** | 鬼滅之刃 (Demon Slayer) | `#91 ~ #100` | `perfume`, `private`, `regular`, `scent`, `skyrocket`, `sturdy`, `task`, `tour`, `volume`, `zigzag` | ✅ 完整配置 |
+
+---
+
+### [#MAN-3] 1~100 號單字完整明細與分塊狀態清冊 (100 Words Full Manifest)
+
+#### 3.1 第一批字母序 (#01 ~ #20, Level 1 ~ 2)
+- `#01` **absolute** (`["ab", "so", "lute"]`) — 絕對的
+- `#02` **applesauce** (`["ap", "ple", "sauce"]`) — 蘋果醬
+- `#03` **carefree** (`["care", "free"]`) — 無憂無慮的
+- `#04` **course** (`["c", "ourse"]`) — 課程 / 航線
+- `#05` **fortune** (`["for", "tune"]`) — 財富 / 運氣
+- `#06` **greenhouse** (`["green", "house"]`) — 溫室
+- `#07` **kingdom** (`["king", "dom"]`) — 王國
+- `#08` **magnet** (`["mag", "net"]`) — 磁鐵
+- `#09` **mistreat** (`["mis", "treat"]`) — 苛待 / 虐待
+- `#10` **noble** (`["no", "ble"]`) — 高貴的
+- `#11` **operate** (`["op", "er", "ate"]`) — 操作
+- `#12` **pollute** (`["pol", "lute"]`) — 污染
+- `#13` **proper** (`["prop", "er"]`) — 適當的
+- `#14` **royal** (`["roy", "al"]`) — 皇家的
+- `#15` **seize** (`["s", "eize"]`) — 抓住
+- `#16` **snowstorm** (`["snow", "storm"]`) — 暴風雪
+- `#17` **style** (`["st", "yle"]`) — 風格
+- `#18` **tease** (`["t", "ease"]`) — 取笑 / 逗弄
+- `#19` **twice** (`["tw", "ice"]`) — 兩次
+- `#20` **wander** (`["wan", "der"]`) — 漫遊 / 徘徊
+
+#### 3.2 第二批字母序 (#21 ~ #45, Level 3 ~ 5)
+- `#21` **actual** (`["ac", "tu", "al"]`) — 實際的 / 真正的
+- `#22` **astray** (`["a", "stray"]`) — 迷路的 / 誤入歧途的
+- `#23` **clump** (`["cl", "ump"]`) — 叢 / 塊
+- `#24` **crystal** (`["crys", "tal"]`) — 水晶
+- `#25` **fountain** (`["foun", "tain"]`) — 噴泉
+- `#26` **otherwise** (`["oth", "er", "wise"]`) — 否則
+- `#27` **prefer** (`["pre", "fer"]`) — 寧願 / 更喜歡
+- `#28` **recent** (`["re", "cent"]`) — 最近的
+- `#29` **sailor** (`["sail", "or"]`) — 水手
+- `#30` **shoplift** (`["shop", "lift"]`) — 在商店順手牽羊
+- `#31` **handsome** (`["hand", "some"]`) — 英俊的
+- `#32` **liberty** (`["lib", "er", "ty"]`) — 自由
+- `#33` **meaning** (`["mean", "ing"]`) — 意義
+- `#34` **misuse** (`["mis", "use"]`) — 濫用 / 誤用
+- `#35` **observe** (`["ob", "serve"]`) — 觀察
+- `#36` **oriole** (`["o", "ri", "ole"]`) — 黃鸝鳥
+- `#37` **powder** (`["pow", "der"]`) — 粉末
+- `#38` **provide** (`["pro", "vide"]`) — 提供
+- `#39` **rumble** (`["rum", "ble"]`) — 隆隆聲
+- `#40` **servant** (`["ser", "vant"]`) — 僕人
+- `#41` **sputter** (`["sput", "ter"]`) — 劈啪作響
+- `#42` **surface** (`["sur", "face"]`) — 表面
+- `#43` **temple** (`["tem", "ple"]`) — 寺廟
+- `#44` **union** (`["u", "nion"]`) — 聯合 / 聯盟
+- `#45` **wealth** (`["w", "ealth"]`) — 財富
+
+#### 3.3 第三批字母序 (#46 ~ #80, Level 5 ~ 8)
+- `#46` **adopt** (`["a", "dopt"]`) — 領養 / 採用
+- `#47` **awful** (`["aw", "ful"]`) — 可怕的 / 糟糕的
+- `#48` **cobweb** (`["cob", "web"]`) — 蜘蛛網
+- `#49` **egret** (`["e", "gret"]`) — 白鷺
+- `#50` **gentle** (`["gen", "tle"]`) — 溫和的
+- `#51` **hollow** (`["hol", "low"]`) — 中空的
+- `#52` **limit** (`["lim", "it"]`) — 限制
+- `#53` **metal** (`["met", "al"]`) — 金屬
+- `#54` **moral** (`["mo", "ral"]`) — 道德的
+- `#55` **occur** (`["oc", "cur"]`) — 發生 / 突然想到
+- `#56` **steady** (`["stead", "y"]`) — 穩定的
+- `#57` **sweat** (`["sw", "eat"]`) — 汗水
+- `#58` **thief** (`["th", "ief"]`) — 小偷
+- `#59` **usual** (`["u", "su", "al"]`) — 平常的
+- `#60` **whenever** (`["when", "ev", "er"]`) — 無論何時
+- `#61` **amiss** (`["a", "miss"]`) — 不對勁的
+- `#62` **bloodhound** (`["blood", "hound"]`) — 尋血獵犬
+- `#63` **concern** (`["con", "cern"]`) — 關心 / 擔憂
+- `#64` **farther** (`["far", "ther"]`) — 更遠地
+- `#65` **glory** (`["glo", "ry"]`) — 榮耀
+- `#66` **honest** (`["hon", "est"]`) — 誠實的
+- `#67` **location** (`["lo", "ca", "tion"]`) — 地點
+- `#68` **midnight** (`["mid", "night"]`) — 午夜
+- `#69` **motion** (`["mo", "tion"]`) — 運動 / 動作
+- `#70` **odor** (`["o", "dor"]`) — 氣味
+- `#71` **pause** (`["p", "ause"]`) — 暫停
+- `#72` **prevent** (`["pre", "vent"]`) — 預防 / 防止
+- `#73` **reduce** (`["re", "duce"]`) — 減少
+- `#74` **scatter** (`["scat", "ter"]`) — 分散 / 散開
+- `#75` **silkworm** (`["silk", "worm"]`) — 蠶
+- `#76` **straight** (`["str", "aight"]`) — 直的
+- `#77` **tangle** (`["tan", "gle"]`) — 糾纏
+- `#78` **thigh** (`["th", "igh"]`) — 大腿
+- `#79` **vapor** (`["va", "por"]`) — 蒸氣
+- `#80` **wound** (`["w", "ound"]`) — 傷口
+
+#### 3.4 第四批字母序 (#81 ~ #100, Level 9 ~ 10)
+- `#81` **anew** (`["a", "new"]`) — 重新
+- `#82` **capture** (`["cap", "ture"]`) — 捕捉
+- `#83` **conduct** (`["con", "duct"]`) — 進行 / 指揮
+- `#84` **fiber** (`["fi", "ber"]`) — 纖維
+- `#85` **godfather** (`["god", "fa", "ther"]`) — 教父
+- `#86` **joined** (`["j", "oined"]`) — 加入
+- `#87` **loose** (`["l", "oose"]`) — 鬆的
+- `#88` **mink** (`["m", "ink"]`) — 水貂
+- `#89` **murder** (`["mur", "der"]`) — 謀殺
+- `#90` **oneself** (`["one", "self"]`) — 自己
+- `#91` **perfume** (`["per", "fume"]`) — 香水
+- `#92` **private** (`["pri", "vate"]`) — 私人的
+- `#93` **regular** (`["reg", "u", "lar"]`) — 規律的 / 常規的
+- `#94` **scent** (`["sc", "ent"]`) — 氣味 / 香味
+- `#95` **skyrocket** (`["sky", "rock", "et"]`) — 飛漲 / 猛升
+- `#96` **sturdy** (`["stur", "dy"]`) — 堅固的
+- `#97` **task** (`["t", "ask"]`) — 任務
+- `#98` **tour** (`["t", "our"]`) — 旅遊
+- `#99` **volume** (`["vol", "ume"]`) — 音量 / 體積
+- `#100` **zigzag** (`["zig", "zag"]`) — 之字形
+
+---
+
+### [#MAN-4] 動漫回饋台詞庫清冊 (Anime Feedback Quotes Manifest)
+
+#### 4.1 答對激勵台詞 (`feedbacks.correct`, 共 7 句)
+1. 🏴‍☠️ **魯夫**（海賊王）：「我要成為海賊王！」
+2. 🤝 **魯夫**（海賊王）：「你是我的夥伴！」
+3. 🔍 **柯南**（名偵探柯南）：「真相永遠只有一個！」
+4. 🤣 **毛利小五郎**（名偵探柯南）：「哈哈哈哈！不愧是名偵探毛利小五郎！」
+5. ⚔️ **炭治郎**（鬼滅之刃）：「全集中！」
+6. 🔥 **煉獄杏壽郎**（鬼滅之刃）：「好吃！好吃！好吃！」
+7. ⚽ **潔世一**（藍色監獄）：「我要在第一線，看見世界改變的瞬間。」
+
+#### 4.2 答錯勉勵台詞 (`feedbacks.incorrect`, 共 6 句)
+1. 🗡️ **索隆**（海賊王）：「背後的傷痕是劍士的恥辱。」
+2. ❓ **柯南**（名偵探柯南）：「啊咧咧～好奇怪喔～」
+3. 💧 **炭治郎**（鬼滅之刃）：「不准哭！不要絕望！那種事現在做什麼都沒用！」
+4. 🐗 **嘴平伊之助**（鬼滅之刃）：「豬突猛進！豬突猛進！」
+5. 🧊 **糸師凜**（藍色監獄）：「太天真了。」
+6. 🔥 **潔世一**（藍色監獄）：「閉嘴，放馬過來，廢物。」
+
+---
+
+### [#MAN-5] 待優化項目與後續教材校對 Checklist (Pending Refinements Checklist)
+- [x] **1~100 號單字全數校對**：拼法與 `單字/Tiger_spelling bee 六年級.txt` 100% 吻合，無任何漏字或錯字。
+- [x] **Phase A 自然發音拆解**：全數 100 題完成結構化 chunks 拆解，19 個單音節詞全數拆為 Onset + Rime，單塊字數為 0。
+- [x] **Phase B 微音檔合成**：100 題 208 分塊去重產出 186 支微音檔（均長 488ms，總計 2.78MB），40ms DSP 截噪全數通過。
+- [x] **Phase C 雙軌播放器**：B 軌優先播放 186 支微音檔，若失效無縫降級至 A 軌 TTS，連音拼讀引擎正常運作。
+- [x] **Phase D 防折行響應式佈局**：7 字母以上長詞（如 `applesauce`、`greenhouse`、`instrument` 等）在 iPad 與手機直屏測試中自動收斂寬度，徹底杜絕折行破版。
+- [x] **#59 usual Emoji 修正**：emoji 欄位由 `"日常"` 替換為標準圖形 Emoji `🔁`。
+- [x] **課本詞庫 184 筆數位化與結構驗證**：Discover 3 (U13~U18) 120 詞 + Reading with Writing 6 (U5~U12) 64 詞已寫入 `data_courses.js`，經 `verify_courses.js` 100% 通過。
+- [x] **全站 281 詞深度詳解 100% 補齊**：`data/word_details_sb.js`（Spelling Bee 全 100 詞）＋ `data/word_details_courses.js`（課本 14 單元去重 181 詞）建置完成，涵蓋表層字根拆解、詞性三態、真實字源/片語邏輯、諧音情境、詞族搭配、易混淆詞雙聽對比、口訣與例句，經 `verify_word_details.js` 100% 通過。
+
+---
+
+### [#MAN-6] 學期課本詞庫（Discover 3 U13~U18 + Reading with Writing 6 U5~U12）14 單元 184 詞清冊
+- **資產檔案**：`data_courses.js`（共 184 筆詞條，去重後 181 詞；與 Spelling Bee 100 詞 0 重疊；語音採雙軌 TTS 即時朗讀）。
+- **Discover 3 (ID 101~220，每單元 20 詞，完整單張呈現並支援前 10 / 前 15 / 全考範圍選擇)**：
+  - `d3_u13` (#101~#120): `garbage bag`, `glider`, `gramophone`, `jar lid`, `seesaw`, `axe`, `hammer`, `light bulb`, `screw`, `wedge`, `glass`, `globe`, `gum`, `nail`, `wheelchair`, `doorknob`, `lever`, `ramp`, `stair`, `wheel and axle`
+  - `d3_u14` (#121~#140): `bump`, `careless`, `eyeglasses`, `fearless`, `frame`, `glass`, `glassware`, `harmless`, `pound`, `wire`, `careful`, `delicate`, `fearful`, `footstep`, `furnace`, `glassblower`, `harmful`, `pitcher`, `vase`, `workshop`
+  - `d3_u15` (#141~#160): `flat`, `important`, `length`, `nectar`, `petal`, `root`, `seed`, `sprout`, `strength`, `wide`, `human`, `leaves`, `long`, `oxygen`, `pollen`, `round`, `soil`, `stem`, `strong`, `width`
+  - `d3_u16` (#161~#180): `bean`, `brave`, `crowd`, `empty`, `gardener`, `mature`, `ripe`, `sweet potato`, `unafraid`, `vine`, `bloom` (`v.`), `community`, `curious`, `garden`, `haze`, `raw`, `shopping cart`, `teenager`, `uncooked`, `water` (`v.`)
+  - `d3_u17` (#181~#200): `clouds`, `fog`, `healthy`, `journey`, `look after`, `look for`, `look through`, `river`, `storm`, `waterfall`, `coast`, `hail`, `island`, `lightning`, `look around`, `look out`, `look up`, `sail`, `strait`, `windy`
+  - `d3_u18` (#201~#220): `clownfish`, `diver`, `freezing`, `hose`, `kelp`, `octopus`, `penguin`, `seafloor`, `shipwreck`, `swordfish`, `coral`, `dolphin`, `goggles`, `humpback whale`, `leafy sea dragon`, `otter`, `sandcastle`, `seagull`, `squid`, `tethered`
+- **Reading with Writing 6 (ID 221~284，每單元 8 詞)**：
+  - `rww6_u5` (#221~#228): `on the left`, `go straight`, `go back`, `read a map`, `turn right`, `next to`, `up the hill`, `between`
+  - `rww6_u6` (#229~#236): `corner`, `across the street from`, `in front of`, `cross the street`, `go two blocks`, `around`, `behind`, `along a river`
+  - `rww6_u7` (#237~#244): `native speaker`, `Spanish`, `French`, `Hindi`, `official language`, `Mexican`, `Chinese`, `English`
+  - `rww6_u8` (#245~#252): `Italian`, `accent`, `Australia`, `bilingual`, `British`, `Portuguese`, `Brazil`, `Australian`
+  - `rww6_u9` (#253~#260): `calm`, `daring`, `rude`, `confident`, `nervous`, `shy`, `thoughtful`, `friendly`
+  - `rww6_u10` (#261~#268): `fit`, `studious`, `brave`, `busy`, `strong`, `proud`, `patient`, `generous`
+  - `rww6_u11` (#269~#276): `Amazon jungle`, `pyramid`, `currency`, `rock climbing`, `Mt. Everest`, `culture`, `go kayaking`, `national park`
+  - `rww6_u12` (#277~#284): `go to Mars`, `Antarctica`, `mountain range`, `the bottom of the ocean`, `exciting`, `population`, `glacier`, `determined`
+- **跨課共用進度詞條（3 組）**：`glass` (D3 U13/U14)、`strong` (D3 U15 / RwW6 U10)、`brave` (D3 U16 / RwW6 U10)。

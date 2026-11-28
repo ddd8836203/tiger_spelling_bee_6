@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spelling Bee 終極特訓</title>
-    <link rel="stylesheet" href="style.css?v=20261126_2">
+    <link rel="stylesheet" href="style.css?v=20261128_5">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -45,6 +45,11 @@
                 </button>
             </div>
         </div>
+        <div class="topbar-scope-row">
+            <label class="scope-label" for="scope-select">📚 詞庫</label>
+            <select id="scope-select" class="scope-select" onchange="onScopeSelectChange(this.value)" aria-label="選擇練習詞庫或課次"></select>
+            <button type="button" class="scope-mix-btn" id="btn-open-mix-modal" onclick="openCustomScopeModal()" title="勾選本週考試的 1~2 課進行混考">🎯 混考選課</button>
+        </div>
     </header>
 
     <div class="app-container">
@@ -53,11 +58,16 @@
             <!-- 首頁人員快速切換膠囊列 -->
             <section class="user-switcher-bar" id="home-user-bar"></section>
 
-            <h1 class="main-title">🐝 Spelling Bee<br><span class="highlight">特訓班</span></h1>
+            <h1 class="main-title" id="home-main-title">🐝 Spelling Bee<br><span class="highlight" id="home-sub-title">特訓班</span></h1>
             
-            <button onclick="openMistakeBank()" class="btn btn-danger btn-large" style="margin-bottom: 25px; box-shadow: 0 0 20px rgba(244, 63, 94, 0.4);">
-                <span style="font-size: 20px;">📓 進入錯題本</span>
-            </button>
+            <div class="home-action-row">
+                <button onclick="openMistakeBank()" class="btn btn-danger btn-large" style="box-shadow: 0 0 20px rgba(244, 63, 94, 0.4);">
+                    <span style="font-size: 20px;">📓 進入錯題本</span>
+                </button>
+                <button onclick="openScopeStudyAll()" class="btn btn-primary btn-large" id="btn-scope-study-all" style="box-shadow: 0 0 20px rgba(56, 189, 248, 0.3);">
+                    <span style="font-size: 20px;">📖 本範圍單字總覽</span>
+                </button>
+            </div>
             
             <div class="progress-section">
                 <div class="progress-info">
@@ -106,7 +116,7 @@
             </button>
             <h2 id="level-title" class="level-title">Level 1</h2>
             
-            <div class="story-controls">
+            <div class="story-controls" id="story-controls">
                 <button onclick="playFullStory()" class="btn btn-nav" id="btn-story-audio">🔊 朗讀故事</button>
                 <button onclick="toggleStorySpeed()" class="btn btn-nav" id="btn-story-speed">速度：正常</button>
             </div>
@@ -115,10 +125,13 @@
                 <!-- Story will be injected here with clickable sentences -->
             </div>
 
+            <div id="unit-no-story-banner" class="unit-no-story-banner" style="display: none;"></div>
+
             <div class="mode-selection">
                 <button onclick="startStudy()" class="btn btn-primary btn-large">
                     <span class="icon">📖</span> 單字學習模式
                 </button>
+                <div id="level-quiz-limit-bar" class="quiz-limit-bar" style="display: none;"></div>
                 <div class="quiz-btn-group">
                     <button onclick="startQuiz('typing')" class="btn btn-danger btn-large">⌨️ 測驗(打字)</button>
                     <button onclick="startQuiz('paper')" class="btn btn-danger btn-large">📝 測驗(紙筆)</button>
@@ -151,11 +164,11 @@
         <!-- 學習模式畫面 (List View) -->
         <div id="study-screen" class="screen">
             <div class="study-header">
-                <button class="back-btn" onclick="showLevel(currentLevelIndex)">
+                <button class="back-btn" id="study-back-btn" onclick="goBackFromStudy()">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                     返回
                 </button>
-                <h3 style="color: white; margin: 0; text-shadow: 0 0 10px rgba(56, 189, 248, 0.5);">Level <span id="study-level-num"></span></h3>
+                <h3 id="study-screen-title" style="color: white; margin: 0; text-shadow: 0 0 10px rgba(56, 189, 248, 0.5);">Level <span id="study-level-num"></span></h3>
             </div>
             
             <div class="study-list" id="study-list">
@@ -222,6 +235,7 @@
 
             <div class="quiz-container">
                 <div class="quiz-word-tag" id="quiz-word-id-badge">單字題號 #1</div>
+                <div class="quiz-phrase-hint" id="quiz-phrase-hint" style="display: none;"></div>
                 <button class="huge-audio-btn" onclick="playQuizAudio()">
                     🔊 <br>聽發音
                 </button>
@@ -263,6 +277,8 @@
                     </button>
                 </div>
 
+                <div class="cap-feedback-note" id="feedback-cap-note" style="display: none;"></div>
+
                 <!-- 逐字母拼讀視覺列 (a - p - p - l - e 同步高亮) -->
                 <div class="spelling-sequence-box" id="feedback-spelling-box">
                     <div class="spelling-letters-row" id="feedback-letters-row"></div>
@@ -291,9 +307,10 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
-    <script src="data.js?v=20261126_2"></script>
-    <script src="data/chunk_audio_map.js?v=20261126_2"></script>
-    <script src="ai_export_core.js?v=20261126_2"></script>
-    <script src="app.js?v=20261126_2"></script>
+    <script src="data.js?v=20261128_5"></script>
+    <script src="data_courses.js?v=20261128_5"></script>
+    <script src="data/chunk_audio_map.js?v=20261128_5"></script>
+    <script src="ai_export_core.js?v=20261128_5"></script>
+    <script src="app.js?v=20261128_5"></script>
 </body>
 </html>

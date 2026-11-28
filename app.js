@@ -9,6 +9,9 @@ const LEGACY_MIGRATED_KEY = 'g6_spelling_legacy_migrated_v1';
 const FONT_SCALE_KEY = 'g6_spelling_font_scale';
 const ANIME_VOICE_KEY = 'g6_spelling_anime_voice';
 const CLOUD_SYNC_URL_KEY = 'g6_spelling_firebase_db_url';
+const ACTIVE_SCOPE_KEY = 'g6_spelling_active_scope';
+const CUSTOM_UNITS_KEY = 'g6_spelling_custom_units';
+const WORD_DETAILS_VERSION = '20261128_5';
 const DEFAULT_FIREBASE_DB_URL = 'https://math-review-6-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 const USERS = [
@@ -26,11 +29,25 @@ const FONT_SCALES = {
     5: { scale: 1.55, maxW: '980px' }
 };
 
+function loadCustomUnits() {
+    try {
+        if (typeof localStorage === 'undefined') return ['d3_u13'];
+        const raw = localStorage.getItem(CUSTOM_UNITS_KEY);
+        if (!raw) return ['d3_u13'];
+        const arr = JSON.parse(raw);
+        return Array.isArray(arr) && arr.length > 0 ? arr : ['d3_u13'];
+    } catch (e) {
+        return ['d3_u13'];
+    }
+}
+
 // App State
 let currentUser = (typeof localStorage !== 'undefined' ? localStorage.getItem(ACTIVE_USER_KEY) : null) || 'rex';
 let fontScaleLevel = parseInt((typeof localStorage !== 'undefined' ? localStorage.getItem(FONT_SCALE_KEY) : null) || '1', 10);
 let animeVoiceEnabled = JSON.parse((typeof localStorage !== 'undefined' ? localStorage.getItem(ANIME_VOICE_KEY) : null) || 'false'); // 預設 false (不唸卡通台詞)
 let cloudDbUrl = (typeof localStorage !== 'undefined' ? localStorage.getItem(CLOUD_SYNC_URL_KEY) : null) || DEFAULT_FIREBASE_DB_URL;
+let activeScope = (typeof localStorage !== 'undefined' ? localStorage.getItem(ACTIVE_SCOPE_KEY) : null) || 'spelling_bee';
+let customUnitIds = loadCustomUnits();
 
 let currentLevelIndex = 0;
 let quizWords = [];
@@ -38,11 +55,14 @@ let quizCurrentIndex = 0;
 let quizMode = 'paper'; // 'typing' or 'paper' (預設紙筆)
 let isMistakeQuiz = false;
 let isHeatmapQuiz = false;
+let studyFromHome = false;
+let selectedQuizLimit = 'all';
 let quizDrawerOpen = false;
 let heatmapSortMode = 'id'; // 'id' (題號順序) | 'net' (錯-對排序) | 'err' (僅看答錯數)
 let peekWordsEnabled = false;
 let quizQuestionStartTime = Date.now();
 let userProgress = {};
+let userCourseProgress = {};
 
 // Story Reading State
 let storySpeedMode = 'normal'; // normal or slow
@@ -80,27 +100,251 @@ function getCurrentUserObj() {
     return USERS.find(u => u.id === currentUser) || USERS[0];
 }
 
-function getAllWordsFlat() {
+function toProgressKey(wordText) {
+    return String(wordText || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .replace(/\./g, '_dot_')
+        .replace(/[#$[\]/]/g, '_');
+}
+
+function isCourseWord(wordObj) {
+    return Boolean(wordObj && (Number(wordObj.id) > 100 || wordObj.bookId || wordObj.unitId));
+}
+
+function isSpellingBeeScope() {
+    return activeScope === 'spelling_bee';
+}
+
+function getCourseCatalog() {
+    if (typeof COURSE_CATALOG !== 'undefined' && Array.isArray(COURSE_CATALOG)) return COURSE_CATALOG;
+    if (typeof window !== 'undefined' && Array.isArray(window.COURSE_CATALOG)) return window.COURSE_CATALOG;
+    return [];
+}
+
+function getAllCourseUnits() {
+    return getCourseCatalog().flatMap(book => Array.isArray(book.units) ? book.units : []);
+}
+
+function getAllCourseWordsFlat() {
     const list = [];
-    levels.forEach((lvl, lIdx) => {
-        lvl.words.forEach(w => {
-            list.push({ ...w, levelIndex: lIdx, levelNum: lvl.level, theme: lvl.theme });
+    getAllCourseUnits().forEach(u => {
+        (u.words || []).forEach(w => {
+            list.push({
+                ...w,
+                bookId: u.bookId,
+                bookTitle: u.bookTitle,
+                unitId: u.unitId,
+                unitTitle: u.unitTitle,
+                unitLabel: `${u.bookTitle} ${u.unitTitle}`
+            });
         });
     });
     return list;
+}
+
+function getAllSpellingBeeWordsFlat() {
+    const list = [];
+    if (typeof levels === 'undefined' || !Array.isArray(levels)) return list;
+    levels.forEach((lvl, lIdx) => {
+        (lvl.words || []).forEach(w => {
+            list.push({
+                ...w,
+                levelIndex: lIdx,
+                levelNum: lvl.level,
+                theme: lvl.theme,
+                unitLabel: `Level ${lvl.level}`,
+                displayNum: w.id
+            });
+        });
+    });
+    return list;
+}
+
+function getActiveLevels() {
+    if (isSpellingBeeScope()) {
+        return typeof levels !== 'undefined' && Array.isArray(levels) ? levels : [];
+    }
+    const allUnits = getAllCourseUnits();
+    if (!allUnits.length) {
+        return typeof levels !== 'undefined' && Array.isArray(levels) ? levels : [];
+    }
+
+    if (activeScope.startsWith('unit:')) {
+        const uid = activeScope.slice(5);
+        const unit = allUnits.find(u => u.unitId === uid) || allUnits[0];
+        if (!unit) return [];
+        const enrichWords = (arr) => arr.map(w => ({
+            ...w,
+            bookId: unit.bookId,
+            bookTitle: unit.bookTitle,
+            unitId: unit.unitId,
+            unitTitle: unit.unitTitle,
+            unitLabel: `${unit.bookTitle} ${unit.unitTitle}`
+        }));
+        return [{
+            level: unit.unitTitle,
+            theme: unit.bookTitle,
+            unitId: unit.unitId,
+            bookId: unit.bookId,
+            words: enrichWords(unit.words)
+        }];
+    }
+
+    if (activeScope.startsWith('book:')) {
+        const bid = activeScope.slice(5);
+        const book = getCourseCatalog().find(b => b.bookId === bid);
+        if (!book) return [];
+        return (book.units || []).map(u => ({
+            level: u.unitTitle,
+            theme: book.bookTitle,
+            unitId: u.unitId,
+            bookId: book.bookId,
+            words: u.words.map(w => ({
+                ...w,
+                bookId: u.bookId,
+                bookTitle: u.bookTitle,
+                unitId: u.unitId,
+                unitTitle: u.unitTitle,
+                unitLabel: `${u.bookTitle} ${u.unitTitle}`
+            }))
+        }));
+    }
+
+    if (activeScope === 'custom') {
+        const validSet = new Set(allUnits.map(u => u.unitId));
+        let picked = (customUnitIds || []).filter(id => validSet.has(id));
+        if (picked.length === 0 && allUnits.length > 0) {
+            picked = [allUnits[0].unitId];
+        }
+        const unitLevels = picked.map(uid => {
+            const u = allUnits.find(x => x.unitId === uid);
+            const shortBook = u.bookId === 'discover3' ? 'D3' : 'RwW6';
+            return {
+                level: `${shortBook} ${u.unitTitle}`,
+                theme: u.bookTitle,
+                unitId: u.unitId,
+                bookId: u.bookId,
+                words: u.words.map(w => ({
+                    ...w,
+                    bookId: u.bookId,
+                    bookTitle: u.bookTitle,
+                    unitId: u.unitId,
+                    unitTitle: u.unitTitle,
+                    unitLabel: `${u.bookTitle} ${u.unitTitle}`
+                }))
+            };
+        });
+        if (unitLevels.length >= 2) {
+            const seen = new Set();
+            const mergedWords = [];
+            unitLevels.forEach(lvl => {
+                lvl.words.forEach(w => {
+                    const k = toProgressKey(w.word);
+                    if (!seen.has(k)) {
+                        seen.add(k);
+                        mergedWords.push(w);
+                    }
+                });
+            });
+            const mixLabel = unitLevels.map(l => l.level).join(' + ');
+            return [
+                {
+                    level: '🎯 全部混考合輯',
+                    theme: mixLabel,
+                    isMixAll: true,
+                    words: mergedWords
+                },
+                ...unitLevels
+            ];
+        }
+        return unitLevels;
+    }
+
+    return typeof levels !== 'undefined' && Array.isArray(levels) ? levels : [];
+}
+
+function getActiveWordsFlat() {
+    if (isSpellingBeeScope()) {
+        return getAllSpellingBeeWordsFlat();
+    }
+    const activeLvls = getActiveLevels();
+    const list = [];
+    const seenKeys = new Set();
+    activeLvls.forEach((lvl, lIdx) => {
+        (lvl.words || []).forEach(w => {
+            const k = toProgressKey(w.word);
+            if (seenKeys.has(k)) return;
+            seenKeys.add(k);
+            list.push({
+                ...w,
+                levelIndex: lIdx,
+                levelNum: lvl.level,
+                theme: lvl.theme,
+                displayNum: list.length + 1
+            });
+        });
+    });
+    return list;
+}
+
+function getAllWordsFlat() {
+    return getActiveWordsFlat();
+}
+
+function getScopeMetaInfo() {
+    if (isSpellingBeeScope()) {
+        return { mainTitle: '🐝 Spelling Bee', subTitle: '特訓班' };
+    }
+    const allUnits = getAllCourseUnits();
+    if (activeScope.startsWith('unit:')) {
+        const u = allUnits.find(x => x.unitId === activeScope.slice(5));
+        if (u) {
+            return { mainTitle: `📘 ${u.bookTitle}`, subTitle: u.unitTitle };
+        }
+    }
+    if (activeScope.startsWith('book:')) {
+        const b = getCourseCatalog().find(x => x.bookId === activeScope.slice(5));
+        if (b) {
+            return { mainTitle: `${b.icon || '📚'} ${b.bookTitle}`, subTitle: `全冊複習 (${b.units.length} 課)` };
+        }
+    }
+    if (activeScope === 'custom') {
+        const valid = (customUnitIds || []).map(id => allUnits.find(u => u.unitId === id)).filter(Boolean);
+        const label = valid.map(u => `${u.bookId === 'discover3' ? 'D3' : 'RwW6'} U${u.unitNum}`).join(' + ') || '未選課';
+        return { mainTitle: '🎯 本週混考特訓', subTitle: label };
+    }
+    return { mainTitle: '🐝 Spelling Bee', subTitle: '特訓班' };
+}
+
+function getWordStats(wordObj, sbMap = userProgress, courseMap = userCourseProgress) {
+    if (!wordObj || !wordObj.word) return { correct: 0, incorrect: 0 };
+    const k = toProgressKey(wordObj.word);
+    const map = isCourseWord(wordObj) ? (courseMap || {}) : (sbMap || {});
+    return map[k] || map[wordObj.word.toLowerCase()] || { correct: 0, incorrect: 0 };
 }
 
 function normalizeProgressMap(rawMap) {
     const clean = {};
     if (!rawMap || typeof rawMap !== 'object') return clean;
     for (let key in rawMap) {
-        const k = key.toLowerCase();
+        const k = toProgressKey(key);
+        if (!k) continue;
+        let nextStats = null;
         if (typeof rawMap[key] === 'boolean') {
-            clean[k] = { correct: rawMap[key] ? 1 : 0, incorrect: 0 };
+            nextStats = { correct: rawMap[key] ? 1 : 0, incorrect: 0 };
         } else if (rawMap[key] && typeof rawMap[key] === 'object') {
-            clean[k] = {
+            nextStats = {
                 correct: Number(rawMap[key].correct) || 0,
                 incorrect: Number(rawMap[key].incorrect) || 0
+            };
+        }
+        if (nextStats) {
+            const cur = clean[k] || { correct: 0, incorrect: 0 };
+            clean[k] = {
+                correct: Math.max(cur.correct, nextStats.correct),
+                incorrect: Math.max(cur.incorrect, nextStats.incorrect)
             };
         }
     }
@@ -123,6 +367,7 @@ function migrateLegacyDataToRex() {
 
 function loadUserProgress(uid = currentUser) {
     try {
+        if (typeof localStorage === 'undefined') return {};
         const raw = localStorage.getItem(getUserKey('progress', uid));
         return raw ? normalizeProgressMap(JSON.parse(raw)) : {};
     } catch (e) {
@@ -132,9 +377,31 @@ function loadUserProgress(uid = currentUser) {
 
 function saveUserProgress(prog = userProgress, uid = currentUser) {
     const normalized = normalizeProgressMap(prog);
-    localStorage.setItem(getUserKey('progress', uid), JSON.stringify(normalized));
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(getUserKey('progress', uid), JSON.stringify(normalized));
+    }
     if (uid === currentUser) {
         userProgress = normalized;
+    }
+}
+
+function loadUserCourseProgress(uid = currentUser) {
+    try {
+        if (typeof localStorage === 'undefined') return {};
+        const raw = localStorage.getItem(getUserKey('course_progress', uid));
+        return raw ? normalizeProgressMap(JSON.parse(raw)) : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function saveUserCourseProgress(prog = userCourseProgress, uid = currentUser) {
+    const normalized = normalizeProgressMap(prog);
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(getUserKey('course_progress', uid), JSON.stringify(normalized));
+    }
+    if (uid === currentUser) {
+        userCourseProgress = normalized;
     }
 }
 
@@ -151,24 +418,25 @@ function mergeProgressMaps(localMap = {}, remoteMap = {}) {
     return merged;
 }
 
-function buildCloudPayload(uid = currentUser) {
-    const prog = loadUserProgress(uid);
-    const allWords = getAllWordsFlat();
+function buildPayloadFromList(wordsList, prog) {
     const correctCounts = {};
     const errorCounts = {};
     const errorBook = [];
     const masteredIds = [];
+    const seenKeys = new Set();
 
-    allWords.forEach(w => {
-        const st = prog[w.word.toLowerCase()] || { correct: 0, incorrect: 0 };
+    wordsList.forEach(w => {
+        const k = toProgressKey(w.word);
+        const st = prog[k] || { correct: 0, incorrect: 0 };
         if (st.correct > 0) {
             correctCounts[w.id] = st.correct;
             masteredIds.push(w.id);
         }
         if (st.incorrect > 0) {
             errorCounts[w.id] = st.incorrect;
-            if (st.incorrect > st.correct) {
+            if (st.incorrect > st.correct && !seenKeys.has(w.id)) {
                 errorBook.push(w.id);
+                seenKeys.add(w.id);
             }
         }
     });
@@ -181,6 +449,14 @@ function buildCloudPayload(uid = currentUser) {
         errorBook,
         masteredIds
     };
+}
+
+function buildCloudPayload(uid = currentUser) {
+    return buildPayloadFromList(getAllSpellingBeeWordsFlat(), loadUserProgress(uid));
+}
+
+function buildCourseCloudPayload(uid = currentUser) {
+    return buildPayloadFromList(getAllCourseWordsFlat(), loadUserCourseProgress(uid));
 }
 
 function setCloudStatusUI(status, text) {
@@ -206,18 +482,49 @@ async function pushToCloud(uid = currentUser) {
     if (!cloudDbUrl) return;
     const base = cloudDbUrl.replace(/\/+$/, '');
     const payload = buildCloudPayload(uid);
+    const courseWords = getAllCourseWordsFlat();
+    const coursePayload = courseWords.length > 0 ? buildCourseCloudPayload(uid) : null;
     try {
         setCloudStatusUI('syncing', '上傳中');
-        const res = await fetch(`${base}/g6_spelling_users/${uid}.json`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const reqs = [
+            fetch(`${base}/g6_spelling_users/${uid}.json`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            })
+        ];
+        if (coursePayload) {
+            reqs.push(fetch(`${base}/g6_spelling_courses_users/${uid}.json`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(coursePayload)
+            }));
+        }
+        const results = await Promise.all(reqs);
+        if (!results[0].ok) throw new Error('HTTP ' + results[0].status);
         setCloudStatusUI('synced', '已同步');
     } catch (e) {
         setCloudStatusUI('error', '離線');
     }
+}
+
+function mergeCountsIntoRemoteProgress(remoteProg, data, wordsList) {
+    const next = { ...(remoteProg || {}) };
+    if (data && (data.correctCounts || data.errorCounts)) {
+        wordsList.forEach(w => {
+            const key = toProgressKey(w.word);
+            const c = Number((data.correctCounts || {})[w.id]) || 0;
+            const ic = Number((data.errorCounts || {})[w.id]) || 0;
+            if (c > 0 || ic > 0) {
+                const cur = next[key] || { correct: 0, incorrect: 0 };
+                next[key] = {
+                    correct: Math.max(cur.correct || 0, c),
+                    incorrect: Math.max(cur.incorrect || 0, ic)
+                };
+            }
+        });
+    }
+    return next;
 }
 
 async function syncFromCloud(uid = currentUser, notify = false) {
@@ -228,39 +535,35 @@ async function syncFromCloud(uid = currentUser, notify = false) {
     const base = cloudDbUrl.replace(/\/+$/, '');
     try {
         setCloudStatusUI('syncing', '同步中');
-        const res = await fetch(`${base}/g6_spelling_users/${uid}.json`);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
+        const [resSb, resCourse] = await Promise.all([
+            fetch(`${base}/g6_spelling_users/${uid}.json`),
+            fetch(`${base}/g6_spelling_courses_users/${uid}.json`).catch(() => null)
+        ]);
+        if (!resSb.ok) throw new Error('HTTP ' + resSb.status);
+        const dataSb = await resSb.json();
+        const dataCourse = (resCourse && resCourse.ok) ? await resCourse.json().catch(() => null) : null;
 
-        if (data && typeof data === 'object') {
-            let remoteProg = data.progress || {};
-            // 若遠端也有依題號存的 correctCounts / errorCounts，一併對齊合併
-            if (data.correctCounts || data.errorCounts) {
-                const allWords = getAllWordsFlat();
-                allWords.forEach(w => {
-                    const key = w.word.toLowerCase();
-                    const c = Number((data.correctCounts || {})[w.id]) || 0;
-                    const ic = Number((data.errorCounts || {})[w.id]) || 0;
-                    if (c > 0 || ic > 0) {
-                        const cur = remoteProg[key] || { correct: 0, incorrect: 0 };
-                        remoteProg[key] = {
-                            correct: Math.max(cur.correct || 0, c),
-                            incorrect: Math.max(cur.incorrect || 0, ic)
-                        };
-                    }
-                });
-            }
+        let hadRemote = false;
+        if (dataSb && typeof dataSb === 'object') {
+            hadRemote = true;
+            const remoteSb = mergeCountsIntoRemoteProgress(dataSb.progress || {}, dataSb, getAllSpellingBeeWordsFlat());
+            const mergedSb = mergeProgressMaps(loadUserProgress(uid), remoteSb);
+            saveUserProgress(mergedSb, uid);
+        }
 
-            const merged = mergeProgressMaps(loadUserProgress(uid), remoteProg);
-            saveUserProgress(merged, uid);
+        if (dataCourse && typeof dataCourse === 'object') {
+            hadRemote = true;
+            const remoteCourse = mergeCountsIntoRemoteProgress(dataCourse.progress || {}, dataCourse, getAllCourseWordsFlat());
+            const mergedCourse = mergeProgressMaps(loadUserCourseProgress(uid), remoteCourse);
+            saveUserCourseProgress(mergedCourse, uid);
+        }
 
-            // 將合併後最新狀態回推雲端確保雙向一致
-            await pushToCloud(uid);
-            refreshCurrentScreenUI();
-            if (notify) showToast(`✅ 已從雲端同步【${getCurrentUserObj().name}】最新累積紀錄！`);
-        } else {
-            await pushToCloud(uid);
-            if (notify) showToast(`☁️ 已將【${getCurrentUserObj().name}】本機進度備份至雲端！`);
+        await pushToCloud(uid);
+        refreshCurrentScreenUI();
+        if (notify) {
+            showToast(hadRemote
+                ? `✅ 已從雲端同步【${getCurrentUserObj().name}】最新累積紀錄！`
+                : `☁️ 已將【${getCurrentUserObj().name}】本機進度備份至雲端！`);
         }
     } catch (e) {
         setCloudStatusUI('error', '離線');
@@ -271,18 +574,14 @@ async function syncFromCloud(uid = currentUser, notify = false) {
 // 做法 B：自給自足 AI 診斷日誌 (寫入 /g6_spelling_logs/{uid}/{timestamp}_{wordId}.json)
 async function pushSlimLogToCloud(wordObj, isCorrect, mode, userInput = '', durationSec = 1) {
     if (!wordObj) return;
-    const wKey = wordObj.word.toLowerCase();
-    const st = userProgress[wKey] || { correct: 0, incorrect: 0 };
+    const st = getWordStats(wordObj);
     const nowTs = Date.now();
     const nowStr = (window.AIExportCore && typeof window.AIExportCore.formatTaipeiTime === 'function')
         ? window.AIExportCore.formatTaipeiTime(nowTs)
         : new Date(nowTs).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
-    const lvlObj = (typeof levels !== 'undefined' && Array.isArray(levels))
-        ? levels.find(l => Array.isArray(l.words) && l.words.some(x => x.id === wordObj.id || x.word === wordObj.word))
-        : null;
-    const unitLabel = wordObj.levelNum
-        ? `Level ${wordObj.levelNum}`
-        : (lvlObj ? `Level ${lvlObj.level}` : '');
+    const unitLabel = wordObj.unitLabel
+        || (wordObj.bookTitle && wordObj.unitTitle ? `${wordObj.bookTitle} ${wordObj.unitTitle}` : '')
+        || (wordObj.levelNum ? `Level ${wordObj.levelNum}` : '');
 
     const entry = {
         v: 2,
@@ -332,17 +631,17 @@ window.openAiExportModal = function() {
         return;
     }
 
-    const allWords = getAllWordsFlat();
+    const catalogWords = [...getAllSpellingBeeWordsFlat(), ...getAllCourseWordsFlat()];
+    const activeWords = getActiveWordsFlat();
     const allQuestionsMap = {};
     const errorBookIds = [];
     const errorCounts = {};
 
-    allWords.forEach(w => {
+    catalogWords.forEach(w => {
         const qId = String(w.id);
-        const st = userProgress[w.word.toLowerCase()] || { correct: 0, incorrect: 0 };
         allQuestionsMap[qId] = {
             id: qId,
-            unit: `Level ${w.levelNum} (${w.theme || ''})`,
+            unit: w.unitLabel || (w.levelNum ? `Level ${w.levelNum} (${w.theme || ''})` : ''),
             cat: w.chunkType || 'spelling',
             q: `請拼出「${w.meaning}」的英文單字${w.ipa ? ` ${w.ipa}` : ''}`,
             opts: `音節切塊: ${(w.segments || []).join(' - ')}｜正解: ${w.word}`,
@@ -350,6 +649,11 @@ window.openAiExportModal = function() {
             trap: w.uiNote || w.mnemonic || '',
             concept: w.anchor ? `發音/字根錨點: ${w.anchor}` : (w.mnemonic || '')
         };
+    });
+
+    activeWords.forEach(w => {
+        const qId = String(w.id);
+        const st = getWordStats(w);
         if ((Number(st.incorrect) || 0) > 0) {
             errorBookIds.push(qId);
             errorCounts[qId] = Number(st.incorrect) || 0;
@@ -380,14 +684,15 @@ window.openAiExportModal = function() {
 };
 
 function getUserStatsSummary(uid) {
-    const prog = loadUserProgress(uid);
-    const allWords = getAllWordsFlat();
+    const sbProg = loadUserProgress(uid);
+    const courseProg = loadUserCourseProgress(uid);
+    const activeWords = getActiveWordsFlat();
     let mastered = 0;
     let errWords = 0;
     let totalAnswered = 0;
 
-    allWords.forEach(w => {
-        const st = prog[w.word.toLowerCase()];
+    activeWords.forEach(w => {
+        const st = getWordStats(w, sbProg, courseProg);
         if (st) {
             if (st.correct > 0) mastered++;
             if (st.incorrect > 0) errWords++;
@@ -395,8 +700,8 @@ function getUserStatsSummary(uid) {
         }
     });
 
-    const pct = allWords.length > 0 ? Math.round((mastered / allWords.length) * 100) : 0;
-    return { mastered, total: allWords.length, pct, errWords, totalAnswered };
+    const pct = activeWords.length > 0 ? Math.round((mastered / activeWords.length) * 100) : 0;
+    return { mastered, total: activeWords.length, pct, errWords, totalAnswered };
 }
 
 function switchUser(uid) {
@@ -404,6 +709,7 @@ function switchUser(uid) {
     currentUser = uid;
     localStorage.setItem(ACTIVE_USER_KEY, uid);
     userProgress = loadUserProgress(uid);
+    userCourseProgress = loadUserCourseProgress(uid);
 
     updateTopbarUserUI();
     renderUserSwitcherBar();
@@ -422,14 +728,17 @@ function resetTestUser(uid) {
     }
 
     localStorage.removeItem(getUserKey('progress', uid));
+    localStorage.removeItem(getUserKey('course_progress', uid));
     localStorage.removeItem(getUserKey('recent_logs', uid));
     if (uid === currentUser) {
         userProgress = {};
+        userCourseProgress = {};
     }
 
     if (cloudDbUrl) {
         const base = cloudDbUrl.replace(/\/+$/, '');
         fetch(`${base}/g6_spelling_users/${uid}.json`, { method: 'DELETE' }).catch(() => {});
+        fetch(`${base}/g6_spelling_courses_users/${uid}.json`, { method: 'DELETE' }).catch(() => {});
         fetch(`${base}/g6_spelling_logs/${uid}.json`, { method: 'DELETE' }).catch(() => {});
     }
 
@@ -620,18 +929,207 @@ function showToast(msg) {
 }
 
 function refreshCurrentScreenUI() {
+    renderScopeSelector();
+    updateHomeScopeHeader();
     renderLevels();
     updateOverallProgress();
     renderUserSwitcherBar();
     renderHomeHeatmap();
     const activeScreen = document.querySelector('.screen.active');
     if (activeScreen) {
-        if (activeScreen.id === 'study-screen') startStudy();
+        if (activeScreen.id === 'study-screen') {
+            if (studyFromHome) openScopeStudyAll();
+            else startStudy();
+        }
         else if (activeScreen.id === 'mistake-screen') openMistakeBank();
     }
 }
 
-// ================= 3. 首頁 1~100 單字答題累積熱力表 =================
+// ================= 3. 首頁 1~100 單字答題累積熱力表 & 詞庫切換 =================
+function renderScopeSelector() {
+    const sel = document.getElementById('scope-select');
+    const mixBtn = document.getElementById('btn-open-mix-modal');
+    if (mixBtn) {
+        mixBtn.classList.toggle('active', activeScope === 'custom');
+    }
+    if (!sel) return;
+
+    const catalog = getCourseCatalog();
+    const allUnits = getAllCourseUnits();
+    const validCustom = (customUnitIds || []).map(id => allUnits.find(u => u.unitId === id)).filter(Boolean);
+    const customLabel = validCustom.length > 0
+        ? `🎯 本週混考 (${validCustom.map(u => `${u.bookId === 'discover3' ? 'D3' : 'RwW6'} U${u.unitNum}`).join(' + ')})`
+        : '🎯 自訂本週混考（點選課次）';
+
+    let html = `
+        <optgroup label="🏆 年度競賽">
+            <option value="spelling_bee">🏆 Spelling Bee 年度特訓 (100詞)</option>
+        </optgroup>
+        <optgroup label="🎯 每週考試範圍">
+            <option value="custom">${customLabel}</option>
+        </optgroup>
+    `;
+
+    catalog.forEach(book => {
+        const totalInBook = (book.units || []).reduce((sum, u) => sum + (u.words ? u.words.length : 0), 0);
+        html += `<optgroup label="${book.icon || '📚'} ${book.bookTitle}">`;
+        html += `<option value="book:${book.bookId}">${book.icon || '📚'} ${book.bookTitle} 全冊 (${totalInBook}詞)</option>`;
+        (book.units || []).forEach(u => {
+            html += `<option value="unit:${u.unitId}">${book.shortTitle || book.bookTitle} ${u.unitTitle} (${u.words.length}詞)</option>`;
+        });
+        html += `</optgroup>`;
+    });
+
+    sel.innerHTML = html;
+    if (Array.from(sel.options).some(o => o.value === activeScope)) {
+        sel.value = activeScope;
+    } else {
+        sel.value = 'spelling_bee';
+    }
+}
+
+function updateHomeScopeHeader() {
+    const mainEl = document.getElementById('home-main-title');
+    if (!mainEl) return;
+    const meta = getScopeMetaInfo();
+    mainEl.innerHTML = `${meta.mainTitle}<br><span class="highlight" id="home-sub-title">${meta.subTitle}</span>`;
+}
+
+function setActiveScope(nextScope) {
+    activeScope = nextScope || 'spelling_bee';
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(ACTIVE_SCOPE_KEY, activeScope);
+    }
+    wordsCacheMap = null;
+    currentLevelIndex = 0;
+    cancelAllSpeech();
+    ensureActiveScopeDetailsLoaded();
+    renderScopeSelector();
+    updateHomeScopeHeader();
+    goHome();
+}
+
+function onScopeSelectChange(val) {
+    if (val === 'custom') {
+        const allUnits = getAllCourseUnits();
+        const valid = (customUnitIds || []).filter(id => allUnits.some(u => u.unitId === id));
+        if (valid.length === 0) {
+            openCustomScopeModal();
+            return;
+        }
+    }
+    setActiveScope(val);
+    const meta = getScopeMetaInfo();
+    showToast(`📚 已切換詞庫：${meta.mainTitle} · ${meta.subTitle}`);
+}
+
+function openCustomScopeModal() {
+    const allUnits = getAllCourseUnits();
+    if (!allUnits.length) {
+        showToast('⚠️ 課本詞庫尚未載入');
+        return;
+    }
+
+    let modal = document.getElementById('custom-scope-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'custom-scope-modal';
+        modal.className = 'user-modal-backdrop';
+        document.body.appendChild(modal);
+    }
+
+    let tempPicked = new Set((customUnitIds || []).filter(id => allUnits.some(u => u.unitId === id)));
+
+    const renderModal = () => {
+        const catalog = getCourseCatalog();
+        const pickedUnits = allUnits.filter(u => tempPicked.has(u.unitId));
+        const dedupCount = new Set(pickedUnits.flatMap(u => u.words.map(w => toProgressKey(w.word)))).size;
+
+        const booksHtml = catalog.map(book => {
+            const unitsHtml = (book.units || []).map(u => {
+                const isSel = tempPicked.has(u.unitId);
+                return `
+                    <button type="button" class="mix-unit-chip ${isSel ? 'selected' : ''}" data-mix-unit="${u.unitId}">
+                        <span class="m-title">${isSel ? '✅ ' : ''}${u.unitTitle}</span>
+                        <span class="m-sub">${u.words.length} 詞</span>
+                    </button>
+                `;
+            }).join('');
+            return `
+                <div class="mix-book-group">
+                    <div class="mix-book-title">
+                        <span>${book.icon || '📚'} ${book.bookTitle}</span>
+                    </div>
+                    <div class="mix-unit-grid">${unitsHtml}</div>
+                </div>
+            `;
+        }).join('');
+
+        modal.innerHTML = `
+            <div class="user-modal-panel" role="dialog" aria-label="自訂本週混考課次">
+                <div class="user-modal-head">
+                    <div>
+                        <h3>🎯 自訂本週考試範圍（多選混考）</h3>
+                        <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">
+                            勾選本週小考要考的 1～2 課（也可跨書混選），系統會合併為專屬熱力表與混考題庫。
+                        </p>
+                    </div>
+                    <button type="button" class="btn-close-modal" id="mix-modal-close">✕</button>
+                </div>
+
+                ${booksHtml}
+
+                <div class="mix-footer-bar">
+                    <span class="mix-summary-text">已選 ${pickedUnits.length} 課 · 共 ${dedupCount} 個不重複單字</span>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="btn-sm-ghost" id="mix-modal-clear">清除重選</button>
+                        <button type="button" class="btn-sm-ghost" id="mix-modal-apply" style="background: var(--primary); color: #0f172a; border: none; padding: 8px 16px;">開始練習 ➜</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.getElementById('mix-modal-close').onclick = () => {
+            modal.style.display = 'none';
+            renderScopeSelector();
+        };
+        document.getElementById('mix-modal-clear').onclick = () => {
+            tempPicked.clear();
+            renderModal();
+        };
+        document.getElementById('mix-modal-apply').onclick = () => {
+            if (tempPicked.size === 0) {
+                showToast('⚠️ 請至少勾選 1 課！');
+                return;
+            }
+            customUnitIds = allUnits.filter(u => tempPicked.has(u.unitId)).map(u => u.unitId);
+            if (typeof localStorage !== 'undefined') {
+                localStorage.setItem(CUSTOM_UNITS_KEY, JSON.stringify(customUnitIds));
+            }
+            modal.style.display = 'none';
+            setActiveScope('custom');
+            showToast(`🎯 已套用本週混考範圍：共 ${customUnitIds.length} 課 (${dedupCount} 詞)`);
+        };
+        modal.querySelectorAll('[data-mix-unit]').forEach(btn => {
+            btn.onclick = () => {
+                const uid = btn.getAttribute('data-mix-unit');
+                if (tempPicked.has(uid)) tempPicked.delete(uid);
+                else tempPicked.add(uid);
+                renderModal();
+            };
+        });
+    };
+
+    modal.onclick = (e) => {
+        if (e.target === modal) {
+            modal.style.display = 'none';
+            renderScopeSelector();
+        }
+    };
+    renderModal();
+    modal.style.display = 'flex';
+}
+
 function getWordHeatClass(okCnt, errCnt) {
     if (okCnt === 0 && errCnt === 0) return 'heat-none';
     const netErr = errCnt - okCnt;
@@ -647,32 +1145,32 @@ function sortWordList(rawList, sortMode = heatmapSortMode) {
     if (sortMode === 'net') {
         // 依 (答錯 - 答對) 由大到小排，同分時答錯次數多者優先，再同分依題號
         list.sort((a, b) => {
-            const stA = userProgress[a.word.toLowerCase()] || { correct: 0, incorrect: 0 };
-            const stB = userProgress[b.word.toLowerCase()] || { correct: 0, incorrect: 0 };
+            const stA = getWordStats(a);
+            const stB = getWordStats(b);
             const netA = (stA.incorrect || 0) - (stA.correct || 0);
             const netB = (stB.incorrect || 0) - (stB.correct || 0);
             if (netB !== netA) return netB - netA;
             if ((stB.incorrect || 0) !== (stA.incorrect || 0)) return (stB.incorrect || 0) - (stA.incorrect || 0);
-            return a.id - b.id;
+            return (a.displayNum || a.id) - (b.displayNum || b.id);
         });
     } else if (sortMode === 'err') {
         // 僅看答錯數量由大到小排，同分時答對少者優先，再同分依題號
         list.sort((a, b) => {
-            const stA = userProgress[a.word.toLowerCase()] || { correct: 0, incorrect: 0 };
-            const stB = userProgress[b.word.toLowerCase()] || { correct: 0, incorrect: 0 };
+            const stA = getWordStats(a);
+            const stB = getWordStats(b);
             if ((stB.incorrect || 0) !== (stA.incorrect || 0)) return (stB.incorrect || 0) - (stA.incorrect || 0);
             if ((stA.correct || 0) !== (stB.correct || 0)) return (stA.correct || 0) - (stB.correct || 0);
-            return a.id - b.id;
+            return (a.displayNum || a.id) - (b.displayNum || b.id);
         });
     } else {
-        // 預設依題號 1~100
-        list.sort((a, b) => a.id - b.id);
+        // 預設依題號順序
+        list.sort((a, b) => (a.displayNum || a.id) - (b.displayNum || b.id));
     }
     return list;
 }
 
 function getSortedAllWords(sortMode = heatmapSortMode) {
-    return sortWordList(getAllWordsFlat(), sortMode);
+    return sortWordList(getActiveWordsFlat(), sortMode);
 }
 
 function setHeatmapSort(mode, fromQuizDrawer = false) {
@@ -719,17 +1217,18 @@ function renderHomeHeatmap() {
     const sortedWords = getSortedAllWords(heatmapSortMode);
 
     grid.innerHTML = sortedWords.map(w => {
-        const st = userProgress[w.word.toLowerCase()] || { correct: 0, incorrect: 0 };
+        const st = getWordStats(w);
         const okCnt = st.correct || 0;
         const errCnt = st.incorrect || 0;
         const netErr = errCnt - okCnt;
         const heatCls = getWordHeatClass(okCnt, errCnt);
+        const numDisplay = w.displayNum || w.id;
 
         return `
-            <button type="button" class="drawer-q-btn ${heatCls}" onclick="startHeatmapWordQuiz(${w.id})" title="#${w.id} ${w.word} (${w.meaning})｜答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (錯−對 = ${netErr})">
+            <button type="button" class="drawer-q-btn ${heatCls}" onclick="startHeatmapWordQuiz(${w.id})" title="#${numDisplay} ${w.word} (${w.meaning})｜答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (錯−對 = ${netErr})">
                 ${okCnt > 0 ? `<span class="q-badge-ok">${okCnt}</span>` : ''}
                 ${errCnt > 0 ? `<span class="q-badge-bad">${errCnt}</span>` : ''}
-                <span class="q-num-center">${w.id}</span>
+                <span class="q-num-center">${numDisplay}</span>
                 <span class="q-word-peek">
                     <span class="peek-en">${w.word}</span>
                     <span class="peek-zh">${w.meaning}</span>
@@ -757,17 +1256,22 @@ function init() {
     migrateLegacyDataToRex();
     setFontScale(fontScaleLevel, false);
     userProgress = loadUserProgress(currentUser);
+    userCourseProgress = loadUserCourseProgress(currentUser);
     updateTopbarUserUI();
     updateAnimeVoiceButtonsUI();
+    renderScopeSelector();
+    updateHomeScopeHeader();
     renderUserSwitcherBar();
     renderHomeHeatmap();
     renderLevels();
     updateOverallProgress();
     syncFromCloud(currentUser, false);
+    ensureActiveScopeDetailsLoaded();
 }
 
 function saveProgress() {
     saveUserProgress(userProgress, currentUser);
+    saveUserCourseProgress(userCourseProgress, currentUser);
     updateOverallProgress();
     renderUserSwitcherBar();
     renderHomeHeatmap();
@@ -782,6 +1286,8 @@ function showScreen(screenId) {
 }
 
 function goHome() {
+    renderScopeSelector();
+    updateHomeScopeHeader();
     renderUserSwitcherBar();
     renderHomeHeatmap();
     renderLevels();
@@ -794,38 +1300,42 @@ function renderLevels() {
     const grid = document.getElementById('level-grid');
     if (!grid) return;
     grid.innerHTML = '';
-    levels.forEach((level, index) => {
-        const masteredCount = getMasteredCountForLevel(index);
+    const activeLvls = getActiveLevels();
+    activeLvls.forEach((level, index) => {
+        const masteredCount = getMasteredCountForLevel(index, activeLvls);
         const total = level.words.length;
-        let displayTheme = level.theme.split(' ')[0];
+        const isNumericLevel = typeof level.level === 'number';
+        const displayTheme = isNumericLevel ? (level.theme || '').split(' ')[0] : (level.theme || '');
+        const titleText = isNumericLevel ? `Level ${level.level}` : level.level;
         
         grid.innerHTML += `
             <div class="level-card" onclick="showLevel(${index})">
                 <span class="theme-tag">${displayTheme}</span>
-                <h3>Level ${level.level}</h3>
+                <h3>${titleText}</h3>
                 <span class="mastery">${masteredCount} / ${total}</span>
             </div>
         `;
     });
 }
 
-function getMasteredCountForLevel(levelIdx) {
-    return levels[levelIdx].words.filter(w => {
-        let stats = userProgress[w.word.toLowerCase()];
+function getMasteredCountForLevel(levelIdx, activeLvls = getActiveLevels()) {
+    const lvl = activeLvls[levelIdx];
+    if (!lvl) return 0;
+    return lvl.words.filter(w => {
+        let stats = getWordStats(w);
         return stats && stats.correct > 0;
     }).length;
 }
 
 function updateOverallProgress() {
+    const activeWords = getActiveWordsFlat();
     let totalMastered = 0;
-    levels.forEach(level => {
-        level.words.forEach(w => {
-            let stats = userProgress[w.word.toLowerCase()];
-            if (stats && stats.correct > 0) totalMastered++;
-        });
+    activeWords.forEach(w => {
+        let stats = getWordStats(w);
+        if (stats && stats.correct > 0) totalMastered++;
     });
 
-    let totalWords = levels.reduce((acc, lvl) => acc + lvl.words.length, 0);
+    let totalWords = activeWords.length;
     let pct = totalWords === 0 ? 0 : (totalMastered / totalWords) * 100;
     
     const bar = document.getElementById('overall-progress');
@@ -835,12 +1345,112 @@ function updateOverallProgress() {
 }
 
 function showLevel(index) {
+    const activeLvls = getActiveLevels();
+    if (!activeLvls[index]) index = 0;
     currentLevelIndex = index;
-    const level = levels[index];
-    document.getElementById('level-title').innerText = `Level ${level.level} - ${level.theme.split(' ')[0]}`;
-    
-    renderStory(level);
+    const level = activeLvls[index];
+    if (!level) return;
+
+    const isNumericLevel = typeof level.level === 'number';
+    const titleEl = document.getElementById('level-title');
+    if (titleEl) {
+        titleEl.innerText = isNumericLevel
+            ? `Level ${level.level} - ${level.theme.split(' ')[0]}`
+            : `${level.theme} · ${level.level}`;
+    }
+
+    const storyControls = document.getElementById('story-controls');
+    const storyBox = document.getElementById('story-box');
+    const noStoryBanner = document.getElementById('unit-no-story-banner');
+    const hasStory = Boolean(level.story && String(level.story).trim());
+
+    if (hasStory) {
+        if (storyControls) storyControls.style.display = 'flex';
+        if (storyBox) storyBox.style.display = 'block';
+        if (noStoryBanner) noStoryBanner.style.display = 'none';
+        renderStory(level);
+    } else {
+        if (storyControls) storyControls.style.display = 'none';
+        if (storyBox) {
+            storyBox.style.display = 'none';
+            storyBox.innerHTML = '';
+        }
+        if (noStoryBanner) {
+            noStoryBanner.style.display = 'block';
+            noStoryBanner.innerHTML = `📚 <strong>${level.theme} — ${level.level}</strong> 共 <strong>${level.words.length}</strong> 個重點單字／片語。<br><span style="color: var(--text-muted); font-size: 0.9em;">本課提供單字拼讀卡、紙筆默寫與聽打測驗，點擊下方即可開始！</span>`;
+        }
+    }
+
+    const opts = getQuizLimitOptions(level.words.length);
+    if (!opts.includes(selectedQuizLimit)) {
+        selectedQuizLimit = 'all';
+    }
+    renderLevelQuizLimitBar(level.words.length);
+
     showScreen('level-screen');
+}
+
+function getQuizLimitOptions(totalCount) {
+    const total = Number(totalCount) || 0;
+    if (total <= 10) return ['all'];
+    const opts = [];
+    for (let n = 10; n < total; n += 5) {
+        opts.push(n);
+    }
+    opts.push('all');
+    return opts;
+}
+
+function sliceQuizWordsByLimit(words, limit) {
+    const list = Array.isArray(words) ? words : [];
+    if (limit === 'all' || limit === undefined || limit === null || limit === '') {
+        return [...list];
+    }
+    const n = Number(limit);
+    if (!Number.isFinite(n) || n <= 0) return [...list];
+    return list.slice(0, n);
+}
+
+function renderLevelQuizLimitBar(totalCount) {
+    const bar = document.getElementById('level-quiz-limit-bar');
+    if (!bar) return;
+    const options = getQuizLimitOptions(totalCount);
+    if (options.length <= 1) {
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+        return;
+    }
+    const activeVal = options.includes(selectedQuizLimit) ? selectedQuizLimit : 'all';
+    selectedQuizLimit = activeVal;
+
+    const pillsHtml = options.map(opt => {
+        const isAct = opt === activeVal;
+        const label = opt === 'all' ? `全考 (${totalCount} 個)` : `前 ${opt} 個`;
+        const arg = opt === 'all' ? `'all'` : String(opt);
+        return `<button type="button" class="quiz-limit-pill ${isAct ? 'active' : ''}" onclick="setLevelQuizLimit(${arg})">${label}</button>`;
+    }).join('');
+
+    const hintText = activeVal === 'all'
+        ? `全部 ${totalCount} 個單字隨機出題`
+        : `將從第 1～${activeVal} 個單字中隨機出題`;
+
+    bar.style.display = 'block';
+    bar.innerHTML = `
+        <div class="quiz-limit-head">
+            <span>🎯 選擇這次要考幾個單字：</span>
+            <span class="quiz-limit-hint">${hintText}</span>
+        </div>
+        <div class="quiz-limit-pills">${pillsHtml}</div>
+    `;
+}
+
+function setLevelQuizLimit(val) {
+    selectedQuizLimit = val === 'all' ? 'all' : Number(val);
+    const activeLvls = getActiveLevels();
+    const level = activeLvls[currentLevelIndex];
+    if (level) {
+        renderLevelQuizLimitBar(level.words.length);
+    }
 }
 
 // ================= STORY & AUDIO =================
@@ -876,7 +1486,8 @@ function toggleStorySpeed() {
 function playFullStory() {
     window.speechSynthesis.cancel();
     storyPlayId++;
-    const level = levels[currentLevelIndex];
+    const level = getActiveLevels()[currentLevelIndex];
+    if (!level || !level.story) return;
     const sentences = level.story.match(/[^.!?]+[.!?]+/g) || [level.story];
     playSequence(sentences, 0, storyPlayId);
 }
@@ -929,7 +1540,8 @@ const CHUNK_TYPE_LABELS = {
     'onset-rime': '首音+韻基',
     'compound': '複合字',
     'morpheme': '詞素前後綴',
-    'syllable': '音節拆分'
+    'syllable': '音節拆分',
+    'phrase': '片語拆解'
 };
 
 function getChunkAudioKey(chunk) {
@@ -957,12 +1569,10 @@ function getWordObjByText(wordText) {
     const target = String(wordText).toLowerCase().trim();
     if (!wordsCacheMap) {
         wordsCacheMap = new Map();
-        if (typeof getAllWordsFlat === 'function') {
-            const all = getAllWordsFlat();
-            all.forEach(w => {
-                if (w && w.word) wordsCacheMap.set(w.word.toLowerCase(), w);
-            });
-        }
+        const combined = [...getAllSpellingBeeWordsFlat(), ...getAllCourseWordsFlat(), ...getActiveWordsFlat()];
+        combined.forEach(w => {
+            if (w && w.word) wordsCacheMap.set(w.word.toLowerCase(), w);
+        });
     }
     return wordsCacheMap.get(target) || null;
 }
@@ -1181,8 +1791,7 @@ function onBlendButtonClick(wordText, btnElement) {
 
 function generateStudyCardHTML(word) {
     if (!word) return '';
-    const stats = (typeof userProgress !== 'undefined' && userProgress[word.word.toLowerCase()])
-        || { correct: 0, incorrect: 0 };
+    const stats = getWordStats(word);
 
     const chunkType = word.chunkType || 'syllable';
     const typeLabel = CHUNK_TYPE_LABELS[chunkType] || '音節拆分';
@@ -1213,6 +1822,30 @@ function generateStudyCardHTML(word) {
     const noteText = word.uiNote || word.mnemonic || '';
     const meaningText = word.meaning || '';
     const ipaDisplay = word.ipa ? `<span class="study-full-ipa">${word.ipa}</span>` : '';
+    const detail = getWordDetail(word);
+    const posBadge = word.pos
+        ? `<span class="pos-badge">(${word.pos})</span>`
+        : (detail && detail.posBadgeText ? `<span class="pos-detail-pill">${detail.posBadgeText}</span>` : '');
+    const capBadge = /[A-Z]/.test(word.word) ? `<span class="cap-remind-badge">🅰️ 注意大寫</span>` : '';
+    const cardNum = word.displayNum || word.id;
+    const mnemonicLine = detail && detail.finalFormula
+        ? `⚡ ${detail.finalFormula}`
+        : `💡 ${noteText}`;
+    const safeWordAttr = escapeAttrJs(word.word);
+    const structureLineHtml = (detail && detail.structure && detail.structure.parts) ? `
+        <div class="study-structure-line">
+            <span class="struct-label">${detail.isPhrase ? '🧩 片語結構' : '🧬 字根拆解'}</span>
+            <span class="struct-parts">${escapeHtmlSafe(detail.structure.parts)}</span>
+            ${detail.structure.origin ? `<span class="struct-origin">${escapeHtmlSafe(detail.structure.origin)}</span>` : ''}
+        </div>
+    ` : '';
+    const detailTagsHtml = detail ? `
+        <div class="detail-tags-row">
+            <button type="button" class="detail-tag-btn tag-memory" onclick="openWordDetailModal('${safeWordAttr}', 'memory', event)">🧬 字源記憶</button>
+            <button type="button" class="detail-tag-btn tag-compare" onclick="openWordDetailModal('${safeWordAttr}', 'compare', event)">🔗 比較延伸</button>
+            <button type="button" class="detail-tag-btn tag-example" onclick="openWordDetailModal('${safeWordAttr}', 'example', event)">💬 例句點讀</button>
+        </div>
+    ` : '';
 
     return `
     <div class="study-card" data-word="${word.word}">
@@ -1221,7 +1854,9 @@ function generateStudyCardHTML(word) {
             <div class="study-word-info">
                 <div class="study-header-tags">
                     <span class="type-badge badge-${chunkType}">${typeLabel}</span>
-                    <span class="study-actual">#${word.id} · ${word.word}</span>
+                    <span class="study-actual">#${cardNum} · ${word.word}</span>
+                    ${posBadge}
+                    ${capBadge}
                     ${ipaDisplay}
                 </div>
                 <div class="study-chunk-bar">
@@ -1240,19 +1875,305 @@ function generateStudyCardHTML(word) {
         ${anchorHtml}
         <div class="study-bottom">
             <div class="study-meaning">${meaningText}</div>
-            <div class="study-mnemonic">💡 ${noteText}</div>
+            ${structureLineHtml}
+            <div class="study-mnemonic">${mnemonicLine}</div>
+            ${detailTagsHtml}
         </div>
     </div>
     `;
 }
 
+// ================= 單字深度詳解 LAZY LOAD & 分頁彈窗 =================
+const detailBundlePromises = {};
+
+function escapeHtmlSafe(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+function escapeAttrJs(str) {
+    return String(str || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;')
+        .replace(/\r?\n/g, ' ');
+}
+
+function getWordDetailsMap() {
+    if (typeof window !== 'undefined' && window.WORD_DETAILS_MAP) return window.WORD_DETAILS_MAP;
+    if (typeof WORD_DETAILS_MAP !== 'undefined') return WORD_DETAILS_MAP;
+    return {};
+}
+
+function getWordDetail(wordOrText) {
+    const raw = (typeof wordOrText === 'object' && wordOrText) ? wordOrText.word : wordOrText;
+    if (!raw) return null;
+    const map = getWordDetailsMap();
+    const k = toProgressKey(raw);
+    return map[k] || map[String(raw).trim().toLowerCase()] || null;
+}
+
+function ensureWordDetailsLoaded(bundleName = 'courses') {
+    const bundleMap = {
+        courses: `data/word_details_courses.js?v=${WORD_DETAILS_VERSION}`,
+        sb: `data/word_details_sb.js?v=${WORD_DETAILS_VERSION}`
+    };
+    const src = bundleMap[bundleName];
+    if (!src) return Promise.resolve(false);
+    if (detailBundlePromises[bundleName]) return detailBundlePromises[bundleName];
+    if (typeof document === 'undefined' || !document.head || typeof document.createElement !== 'function') {
+        return Promise.resolve(false);
+    }
+
+    detailBundlePromises[bundleName] = new Promise((resolve) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.async = true;
+        script.onload = () => {
+            refreshVisibleStudyCards();
+            resolve(true);
+        };
+        script.onerror = () => resolve(false);
+        document.head.appendChild(script);
+    });
+    return detailBundlePromises[bundleName];
+}
+
+function ensureActiveScopeDetailsLoaded() {
+    return ensureWordDetailsLoaded(isSpellingBeeScope() ? 'sb' : 'courses');
+}
+
+function refreshVisibleStudyCards() {
+    if (typeof document === 'undefined') return;
+    const activeScreen = document.querySelector('.screen.active');
+    if (activeScreen) {
+        if (activeScreen.id === 'study-screen') {
+            if (studyFromHome) openScopeStudyAll();
+            else startStudy();
+        } else if (activeScreen.id === 'mistake-screen') {
+            openMistakeBank();
+        }
+    }
+    const paperBox = document.getElementById('paper-answer-box');
+    const paperContainer = document.getElementById('paper-study-card-container');
+    if (paperBox && paperBox.style.display !== 'none' && paperContainer && quizWords[quizCurrentIndex]) {
+        paperContainer.innerHTML = generateStudyCardHTML(quizWords[quizCurrentIndex]);
+    }
+    const fbOverlay = document.getElementById('feedback-overlay');
+    const fbContainer = document.getElementById('feedback-study-card-container');
+    if (fbOverlay && fbOverlay.classList.contains('active') && fbContainer && quizWords[quizCurrentIndex]) {
+        fbContainer.innerHTML = generateStudyCardHTML(quizWords[quizCurrentIndex]);
+    }
+}
+
+function highlightWordInSentence(sentence, wordText) {
+    const safeSentence = escapeHtmlSafe(sentence);
+    const target = String(wordText || '').trim();
+    if (!target) return safeSentence;
+    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`\\b(${escaped})\\b`, 'gi');
+    return safeSentence.replace(re, '<mark class="detail-ex-hl">$1</mark>');
+}
+
+function speakDetailText(text, rate = 0.85) {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+    stopBlending();
+    stopCurrentChunkAudio();
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text || ''));
+    u.lang = 'en-US';
+    u.rate = rate;
+    window.speechSynthesis.speak(u);
+}
+
+function renderWordDetailModalContent(wordObj, detail, activeTab = 'memory') {
+    if (!wordObj || !detail) return '';
+    const safeWordAttr = escapeAttrJs(wordObj.word);
+    const tab = ['memory', 'compare', 'example'].includes(activeTab) ? activeTab : 'memory';
+
+    let bodyHtml = '';
+    if (tab === 'memory') {
+        const st = detail.structure || {};
+        const hm = detail.homophone || {};
+        const structTitle = detail.isPhrase ? '🧩 片語拆解與空間核心邏輯' : '🧬 單字結構與字源';
+        bodyHtml = `
+            <div class="detail-section-card">
+                <div class="detail-sec-title">${structTitle} ${st.origin ? `<span class="detail-origin-tag">${escapeHtmlSafe(st.origin)}</span>` : ''}</div>
+                <div><strong>拆解：</strong>${escapeHtmlSafe(st.parts)}</div>
+                <div style="margin-top:4px; color: var(--text-muted);">${escapeHtmlSafe(st.explanation)}</div>
+            </div>
+            <div class="detail-section-card">
+                <div class="detail-sec-title">🎭 中文諧音 & 趣味聯想</div>
+                <div><strong>諧音：</strong>${escapeHtmlSafe(hm.sound)}</div>
+                <div style="margin-top:4px; color: var(--text-muted);">${escapeHtmlSafe(hm.association)}</div>
+            </div>
+            <div class="detail-section-card">
+                <div class="detail-sec-title">🎬 生活情境畫面</div>
+                <div>${escapeHtmlSafe(detail.scenario)}</div>
+            </div>
+            <div class="detail-formula-box">
+                ⚡ <strong>最終記憶口訣：</strong>${escapeHtmlSafe(detail.finalFormula)}
+            </div>
+        `;
+    } else if (tab === 'compare') {
+        const logicHtml = (detail.logicLinks || []).map(item => `
+            <div class="detail-logic-item">
+                <span class="detail-logic-label">${escapeHtmlSafe(item.label)}</span>
+                <span>${escapeHtmlSafe(item.content)}</span>
+            </div>
+        `).join('');
+
+        const confHtml = (detail.confusables || []).map(c => `
+            <div class="detail-confusable-item">
+                <div class="detail-conf-head">
+                    <div>
+                        <span class="detail-conf-word">${escapeHtmlSafe(c.word)}</span>
+                        <span class="detail-conf-ipa">${escapeHtmlSafe(c.ipa)}</span>
+                        <span style="margin-left:6px; color:#f8fafc; font-weight:700;">${escapeHtmlSafe(c.meaning)}</span>
+                    </div>
+                    <button type="button" class="detail-mini-audio" onclick="speakDetailText('${escapeAttrJs(c.word)}', 0.85)" title="聽 ${escapeAttrJs(c.word)} 發音">🔊 聽讀</button>
+                </div>
+                <div style="color: var(--text-muted); font-size: 0.92em;">${escapeHtmlSafe(c.diff)}</div>
+            </div>
+        `).join('');
+
+        bodyHtml = `
+            <div class="detail-section-card">
+                <div class="detail-sec-title">🔗 邏輯綁定延伸（詞族 / 搭配 / 反義）</div>
+                <div class="detail-logic-list">${logicHtml}</div>
+            </div>
+            <div class="detail-section-card">
+                <div class="detail-sec-title" style="justify-content: space-between;">
+                    <span>⚠️ 易混淆詞雙聲比較</span>
+                    <button type="button" class="detail-mini-audio" onclick="speakDetailText('${safeWordAttr}', 0.85)">🔊 先聽本字 ${escapeHtmlSafe(wordObj.word)}</button>
+                </div>
+                <div class="detail-confusable-list">${confHtml}</div>
+            </div>
+        `;
+    } else {
+        const ex = detail.example || {};
+        const safeEnAttr = escapeAttrJs(ex.en);
+        const verbBox = detail.verbForms
+            ? `<div class="detail-verb-box">🔄 動詞三態／原型：${escapeHtmlSafe(detail.verbForms)}</div>`
+            : '';
+
+        bodyHtml = `
+            <div class="detail-example-box">
+                <div class="detail-sec-title" style="color:#6ee7b7;">💬 生活情境例句</div>
+                <div class="detail-example-en">${highlightWordInSentence(ex.en, wordObj.word)}</div>
+                <div class="detail-example-zh">${escapeHtmlSafe(ex.zh)}</div>
+                <div class="detail-example-btns">
+                    <button type="button" class="detail-mini-audio" onclick="speakDetailText('${safeEnAttr}', 0.85)">🔊 正常朗讀</button>
+                    <button type="button" class="detail-mini-audio" onclick="speakDetailText('${safeEnAttr}', 0.55)">🐢 慢速朗讀</button>
+                </div>
+            </div>
+            <div class="detail-section-card">
+                <div class="detail-sec-title">🏷️ 完整詞性與動詞三態</div>
+                <div><strong>${escapeHtmlSafe(detail.posDetail)}</strong></div>
+                ${verbBox}
+            </div>
+        `;
+    }
+
+    return `
+        <div class="word-detail-panel" role="dialog" aria-label="${escapeHtmlSafe(wordObj.word)} 單字深度詳解">
+            <div class="detail-modal-head">
+                <div class="detail-head-left">
+                    <div class="detail-head-emoji">${wordObj.emoji || '📖'}</div>
+                    <div>
+                        <div class="detail-head-word">${escapeHtmlSafe(wordObj.word)}</div>
+                        <div class="detail-head-meta">
+                            <span>${escapeHtmlSafe(wordObj.ipa || '')}</span>
+                            <span>·</span>
+                            <span style="color: var(--primary); font-weight: 800;">${escapeHtmlSafe(wordObj.meaning || '')}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="detail-head-actions">
+                    <button type="button" class="detail-mini-audio" onclick="speakDetailText('${safeWordAttr}', 0.85)" title="唸出單字">🔊 整字</button>
+                    <button type="button" class="btn-close-modal" id="detail-modal-close">✕</button>
+                </div>
+            </div>
+
+            <div class="detail-tabs" role="tablist">
+                <button type="button" class="detail-tab-btn ${tab === 'memory' ? 'active' : ''}" data-detail-tab="memory">🧬 字源記憶</button>
+                <button type="button" class="detail-tab-btn ${tab === 'compare' ? 'active' : ''}" data-detail-tab="compare">🔗 比較延伸</button>
+                <button type="button" class="detail-tab-btn ${tab === 'example' ? 'active' : ''}" data-detail-tab="example">💬 例句三態</button>
+            </div>
+
+            <div class="detail-tab-body">${bodyHtml}</div>
+        </div>
+    `;
+}
+
+function openWordDetailModal(wordText, initialTab = 'memory', ev = null) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    cancelAllSpeech();
+
+    const wordObj = getWordObjByText(wordText) || { word: wordText, meaning: '', ipa: '', emoji: '📖' };
+    const detail = getWordDetail(wordObj);
+    if (!detail) {
+        showToast('ℹ️ 此單字尚未建置深度詳解');
+        return;
+    }
+
+    let modal = document.getElementById('word-detail-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'word-detail-modal';
+        modal.className = 'word-detail-backdrop';
+        document.body.appendChild(modal);
+    }
+
+    let currentTab = initialTab;
+    const renderModal = () => {
+        modal.innerHTML = renderWordDetailModalContent(wordObj, detail, currentTab);
+        const closeBtn = document.getElementById('detail-modal-close');
+        if (closeBtn) {
+            closeBtn.onclick = () => {
+                cancelAllSpeech();
+                modal.style.display = 'none';
+            };
+        }
+        modal.querySelectorAll('[data-detail-tab]').forEach(btn => {
+            btn.onclick = () => {
+                currentTab = btn.getAttribute('data-detail-tab');
+                renderModal();
+            };
+        });
+    };
+
+    modal.onclick = (e) => {
+        if (e.target === modal) {
+            cancelAllSpeech();
+            modal.style.display = 'none';
+        }
+    };
+    renderModal();
+    modal.style.display = 'flex';
+}
+
 function startStudy() {
+    ensureActiveScopeDetailsLoaded();
+    studyFromHome = false;
+    const activeLvls = getActiveLevels();
+    const level = activeLvls[currentLevelIndex] || activeLvls[0];
+    if (!level) return;
+
+    const titleEl = document.getElementById('study-screen-title');
+    if (titleEl) {
+        const isNum = typeof level.level === 'number';
+        titleEl.innerHTML = isNum
+            ? `Level <span id="study-level-num">${level.level}</span>`
+            : `${level.theme} · ${level.level}`;
+    }
+
     const list = document.getElementById('study-list');
-    document.getElementById('study-level-num').innerText = levels[currentLevelIndex].level;
-    
-    let sortedWords = [...levels[currentLevelIndex].words].sort((a, b) => {
-        const statsA = userProgress[a.word.toLowerCase()] || { incorrect: 0 };
-        const statsB = userProgress[b.word.toLowerCase()] || { incorrect: 0 };
+    let sortedWords = [...level.words].sort((a, b) => {
+        const statsA = getWordStats(a);
+        const statsB = getWordStats(b);
         return statsB.incorrect - statsA.incorrect;
     });
 
@@ -1260,27 +2181,43 @@ function startStudy() {
     showScreen('study-screen');
 }
 
+function openScopeStudyAll() {
+    ensureActiveScopeDetailsLoaded();
+    studyFromHome = true;
+    const words = getActiveWordsFlat();
+    const meta = getScopeMetaInfo();
+    const titleEl = document.getElementById('study-screen-title');
+    if (titleEl) {
+        titleEl.innerHTML = `${meta.mainTitle} · ${meta.subTitle} (${words.length} 詞)`;
+    }
+    const list = document.getElementById('study-list');
+    list.innerHTML = words.map(w => generateStudyCardHTML(w)).join('');
+    showScreen('study-screen');
+}
+
+function goBackFromStudy() {
+    if (studyFromHome) goHome();
+    else showLevel(currentLevelIndex);
+}
+
 // ================= MISTAKE BANK =================
 function openMistakeBank() {
-    let allMistakes = [];
-    levels.forEach(level => {
-        level.words.forEach(w => {
-            const stats = userProgress[w.word.toLowerCase()];
-            if (stats && stats.incorrect > 0) {
-                allMistakes.push(w);
-            }
-        });
+    ensureActiveScopeDetailsLoaded();
+    const activeWords = getActiveWordsFlat();
+    let allMistakes = activeWords.filter(w => {
+        const stats = getWordStats(w);
+        return stats && stats.incorrect > 0;
     });
-    
+
     allMistakes.sort((a, b) => {
-        const statsA = userProgress[a.word.toLowerCase()];
-        const statsB = userProgress[b.word.toLowerCase()];
+        const statsA = getWordStats(a);
+        const statsB = getWordStats(b);
         return statsB.incorrect - statsA.incorrect;
     });
 
     const list = document.getElementById('mistake-list');
     if (allMistakes.length === 0) {
-        list.innerHTML = `<p style="text-align:center; color: white; font-size: calc(20px * var(--font-scale)); margin-top: 50px;">太棒了！目前沒有錯題紀錄喔！🎉</p>`;
+        list.innerHTML = `<p style="text-align:center; color: white; font-size: calc(20px * var(--font-scale)); margin-top: 50px;">太棒了！目前此詞庫範圍沒有錯題紀錄喔！🎉</p>`;
     } else {
         list.innerHTML = allMistakes.map(w => generateStudyCardHTML(w)).join('');
     }
@@ -1289,18 +2226,14 @@ function openMistakeBank() {
 }
 
 function startMistakeQuiz(mode) {
-    let allMistakes = [];
-    levels.forEach(level => {
-        level.words.forEach(w => {
-            const stats = userProgress[w.word.toLowerCase()];
-            if (stats && stats.incorrect > 0) {
-                allMistakes.push(w);
-            }
-        });
+    const activeWords = getActiveWordsFlat();
+    let allMistakes = activeWords.filter(w => {
+        const stats = getWordStats(w);
+        return stats && stats.incorrect > 0;
     });
-    
+
     if (allMistakes.length === 0) {
-        alert('目前沒有錯題可以測驗喔！');
+        alert('目前此範圍沒有錯題可以測驗喔！');
         return;
     }
     
@@ -1315,20 +2248,38 @@ function startMistakeQuiz(mode) {
 
 // ================= QUIZ MODE =================
 function startQuiz(mode) {
+    const activeLvls = getActiveLevels();
+    const level = activeLvls[currentLevelIndex] || activeLvls[0];
+    if (!level) return;
+
     isMistakeQuiz = false;
     isHeatmapQuiz = false;
     quizMode = mode;
-    quizWords = [...levels[currentLevelIndex].words].sort(() => Math.random() - 0.5);
+    const subset = sliceQuizWordsByLimit(level.words, selectedQuizLimit);
+    quizWords = subset.sort(() => Math.random() - 0.5);
     quizCurrentIndex = 0;
     setupQuizUI();
 }
 
 function setupQuizUI() {
+    ensureActiveScopeDetailsLoaded();
     applyQuizModeUI();
     updateAnimeVoiceButtonsUI();
     toggleQuizDrawer(false);
     showScreen('quiz-screen');
     loadQuizWord();
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            const modal = document.getElementById('word-detail-modal');
+            if (modal && modal.style.display === 'flex') {
+                cancelAllSpeech();
+                modal.style.display = 'none';
+            }
+        }
+    });
 }
 
 function applyQuizModeUI() {
@@ -1404,18 +2355,19 @@ function renderQuizDrawerGrid() {
 
     grid.classList.toggle('show-word-mode', peekWordsEnabled);
     grid.innerHTML = quizWords.map((w, i) => {
-        const st = userProgress[w.word.toLowerCase()] || { correct: 0, incorrect: 0 };
+        const st = getWordStats(w);
         const okCnt = st.correct || 0;
         const errCnt = st.incorrect || 0;
         const netErr = errCnt - okCnt;
         const heatCls = getWordHeatClass(okCnt, errCnt);
         const curCls = i === quizCurrentIndex ? 'current' : '';
+        const numDisplay = w.displayNum || (i + 1);
 
         return `
-            <button type="button" class="drawer-q-btn ${heatCls} ${curCls}" onclick="jumpToQuizWord(${i})" title="#${w.id} ${w.word} (${w.meaning})｜答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (錯−對 = ${netErr})">
+            <button type="button" class="drawer-q-btn ${heatCls} ${curCls}" onclick="jumpToQuizWord(${i})" title="#${numDisplay} ${w.word} (${w.meaning})｜答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (錯−對 = ${netErr})">
                 ${okCnt > 0 ? `<span class="q-badge-ok">${okCnt}</span>` : ''}
                 ${errCnt > 0 ? `<span class="q-badge-bad">${errCnt}</span>` : ''}
-                <span class="q-num-center">${w.id}</span>
+                <span class="q-num-center">${numDisplay}</span>
                 <span class="q-word-peek">
                     <span class="peek-en">${w.word}</span>
                     <span class="peek-zh">${w.meaning}</span>
@@ -1434,8 +2386,9 @@ function updateQuizNavStatus() {
 
     const wordTagEl = document.getElementById('quiz-word-id-badge');
     if (wordTagEl && curWord) {
-        const st = userProgress[curWord.word.toLowerCase()] || { correct: 0, incorrect: 0 };
-        wordTagEl.innerText = `單字題號 #${curWord.id}  (✔️${st.correct} · ❌${st.incorrect})`;
+        const st = getWordStats(curWord);
+        const numDisplay = curWord.displayNum || curWord.id;
+        wordTagEl.innerText = `單字題號 #${numDisplay}  (✔️${st.correct} · ❌${st.incorrect})`;
     }
 
     const prevBtn = document.getElementById('btn-quiz-prev');
@@ -1468,6 +2421,27 @@ function loadQuizWord() {
     quizQuestionStartTime = Date.now();
     updateQuizNavStatus();
     renderQuizDrawerGrid();
+
+    const curWord = quizWords[quizCurrentIndex];
+    const hintEl = document.getElementById('quiz-phrase-hint');
+    if (hintEl && curWord) {
+        const hints = [];
+        if (curWord.word.includes(' ')) {
+            hints.push(`🧩 片語：共 ${curWord.word.trim().split(/\s+/).length} 個字`);
+        }
+        if (curWord.pos) {
+            hints.push(`🏷️ 詞性：${curWord.pos === 'v.' ? '動詞 (v.)' : curWord.pos}`);
+        }
+        if (/[A-Z]/.test(curWord.word)) {
+            hints.push('🅰️ 專有名詞（注意大寫）');
+        }
+        if (hints.length > 0) {
+            hintEl.innerText = hints.join(' · ');
+            hintEl.style.display = 'inline-block';
+        } else {
+            hintEl.style.display = 'none';
+        }
+    }
     
     if (quizMode === 'typing') {
         const input = document.getElementById('quiz-input');
@@ -1484,12 +2458,13 @@ function playQuizAudio() { speakWord(quizWords[quizCurrentIndex].word); }
 function handleQuizKey(e) { if (e.key === 'Enter') checkQuizTyping(); }
 
 function recordAnswer(wordObj, isCorrect, userInput = '') {
-    const w = wordObj.word.toLowerCase();
-    if (!userProgress[w]) userProgress[w] = { correct: 0, incorrect: 0 };
+    const k = toProgressKey(wordObj.word);
+    const targetMap = isCourseWord(wordObj) ? userCourseProgress : userProgress;
+    if (!targetMap[k]) targetMap[k] = { correct: 0, incorrect: 0 };
     if (isCorrect) {
-        userProgress[w].correct++;
+        targetMap[k].correct++;
     } else {
-        userProgress[w].incorrect++;
+        targetMap[k].incorrect++;
     }
     const durationSec = Math.max(1, Math.round((Date.now() - quizQuestionStartTime) / 1000));
     saveProgress();
@@ -1497,22 +2472,35 @@ function recordAnswer(wordObj, isCorrect, userInput = '') {
     pushSlimLogToCloud(wordObj, isCorrect, quizMode, userInput, durationSec);
 }
 
+function normalizeTypingAnswer(str) {
+    return String(str || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .replace(/\.\s*/g, '. ')
+        .trim()
+        .toLowerCase();
+}
+
 function checkQuizTyping() {
     const input = document.getElementById('quiz-input');
-    const userText = input.value.trim().toLowerCase();
+    const rawText = input.value.trim();
+    const userNorm = normalizeTypingAnswer(rawText);
     const currentWordObj = quizWords[quizCurrentIndex];
-    const correctWord = currentWordObj.word.toLowerCase();
+    const targetNorm = normalizeTypingAnswer(currentWordObj.word);
     
-    if (userText === '') return;
+    if (userNorm === '') return;
 
-    if (userText === correctWord) {
-        recordAnswer(currentWordObj, true, userText);
-        showFeedback(true, correctWord);
+    if (userNorm === targetNorm) {
+        const hasUpper = /[A-Z]/.test(currentWordObj.word);
+        const exactCaseInput = rawText.replace(/\s+/g, ' ').replace(/\.\s*/g, '. ').trim();
+        const caseMismatch = hasUpper && (exactCaseInput !== currentWordObj.word);
+        recordAnswer(currentWordObj, true, rawText);
+        showFeedback(true, currentWordObj.word, { caseMismatch });
     } else {
-        recordAnswer(currentWordObj, false, userText);
+        recordAnswer(currentWordObj, false, rawText);
         input.classList.add('shake');
         setTimeout(() => input.classList.remove('shake'), 500);
-        showFeedback(false, correctWord);
+        showFeedback(false, currentWordObj.word);
     }
 }
 
@@ -1525,7 +2513,7 @@ function showPaperAnswer() {
 
 function submitPaperQuiz(isCorrect) {
     const currentWordObj = quizWords[quizCurrentIndex];
-    const correctWord = currentWordObj.word.toLowerCase();
+    const correctWord = currentWordObj.word;
     recordAnswer(currentWordObj, isCorrect, isCorrect ? '紙筆寫對' : '紙筆寫錯');
     showFeedback(isCorrect, correctWord);
 }
@@ -1577,18 +2565,42 @@ function getWordLengthTier(wordText) {
 
 function renderFeedbackLetterRow(wordText, targetElement = null) {
     const row = targetElement || (typeof document !== 'undefined' ? document.getElementById('feedback-letters-row') : null);
-    const chars = String(wordText || '').split('');
-    const lenClass = getWordLengthTier(wordText);
+    const raw = String(wordText || '').trim();
+    const lenClass = getWordLengthTier(raw);
+    const isPhrase = raw.includes(' ');
 
     if (row && row.classList && typeof row.classList.remove === 'function') {
-        row.classList.remove('letter-len-short', 'letter-len-medium', 'letter-len-long');
+        row.classList.remove('letter-len-short', 'letter-len-medium', 'letter-len-long', 'is-phrase');
         row.classList.add(lenClass);
+        if (isPhrase) row.classList.add('is-phrase');
     }
 
-    const html = chars.map((ch, idx) => {
-        const dash = idx < chars.length - 1 ? `<span class="spell-dash">-</span>` : '';
-        return `<span class="spell-letter-box ${lenClass}" id="spell-letter-${idx}">${ch.toLowerCase()}</span>${dash}`;
-    }).join('');
+    let html = '';
+    if (isPhrase) {
+        let seqIdx = 0;
+        const wordGroups = raw.split(/\s+/);
+        html = wordGroups.map(grp => {
+            const grpChars = grp.split('');
+            const inner = grpChars.map((ch, cIdx) => {
+                const isUpper = /[A-Z]/.test(ch);
+                const disp = isUpper ? ch : ch.toLowerCase();
+                const cls = `spell-letter-box ${lenClass}${isUpper ? ' preserve-case' : ''}`;
+                const box = `<span class="${cls}" id="spell-letter-${seqIdx++}">${disp}</span>`;
+                const dash = cIdx < grpChars.length - 1 ? `<span class="spell-dash">-</span>` : '';
+                return box + dash;
+            }).join('');
+            return `<span class="spell-word-group">${inner}</span>`;
+        }).join('');
+    } else {
+        const chars = raw.split('');
+        html = chars.map((ch, idx) => {
+            const isUpper = /[A-Z]/.test(ch);
+            const disp = isUpper ? ch : ch.toLowerCase();
+            const cls = `spell-letter-box ${lenClass}${isUpper ? ' preserve-case' : ''}`;
+            const dash = idx < chars.length - 1 ? `<span class="spell-dash">-</span>` : '';
+            return `<span class="${cls}" id="spell-letter-${idx}">${disp}</span>${dash}`;
+        }).join('');
+    }
 
     if (row) {
         row.innerHTML = html;
@@ -1600,6 +2612,7 @@ function getLetterUtteranceText(ch) {
     const lower = String(ch).toLowerCase();
     // 避免單字母 'a' 被英文語音引擎當作不定冠詞唸成 /ə/，使用 'A.' 強制唸字母名 /eɪ/
     if (lower === 'a') return 'A.';
+    if (lower === '.') return 'dot';
     return lower;
 }
 
@@ -1610,11 +2623,13 @@ function speakSpellingSequence(wordText, onComplete = null) {
     }
     cancelAllSpeech();
     const myId = ++spellingPlayId;
-    const letters = String(wordText || '').split('');
+    const raw = String(wordText || '').trim();
+    const chars = raw.split('');
+    let boxCursor = 0;
 
-    // 步驟 1：先完整唸出單字 (如 apple)
+    // 步驟 1：先完整唸出單字或片語
     setAllLettersWordHighlight(true);
-    const uFirst = new SpeechSynthesisUtterance(wordText);
+    const uFirst = new SpeechSynthesisUtterance(raw);
     uFirst.lang = 'en-US';
     uFirst.rate = 0.85;
 
@@ -1630,16 +2645,16 @@ function speakSpellingSequence(wordText, onComplete = null) {
         clearSpellingHighlights();
     };
 
-    // 步驟 2：逐一唸出每個字母 (a - p - p - l - e)，畫面同步高亮該字母
+    // 步驟 2：逐一唸出每個字母，空白處換氣不唸
     function speakLetterStep(idx) {
         if (myId !== spellingPlayId) return;
-        if (idx >= letters.length) {
-            // 步驟 3：停頓後再完整唸一次單字 (如 apple)
+        if (idx >= chars.length) {
+            // 步驟 3：停頓後再完整唸一次單字或片語
             clearSpellingHighlights();
             spellingTimer = setTimeout(() => {
                 if (myId !== spellingPlayId) return;
                 setAllLettersWordHighlight(true);
-                const uLast = new SpeechSynthesisUtterance(wordText);
+                const uLast = new SpeechSynthesisUtterance(raw);
                 uLast.lang = 'en-US';
                 uLast.rate = 0.85;
                 uLast.onend = () => {
@@ -1659,8 +2674,17 @@ function speakSpellingSequence(wordText, onComplete = null) {
             return;
         }
 
-        setSingleLetterHighlight(idx);
-        const uChar = new SpeechSynthesisUtterance(getLetterUtteranceText(letters[idx]));
+        if (/\s/.test(chars[idx])) {
+            clearSpellingHighlights();
+            spellingTimer = setTimeout(() => {
+                speakLetterStep(idx + 1);
+            }, 240);
+            return;
+        }
+
+        setSingleLetterHighlight(boxCursor);
+        boxCursor++;
+        const uChar = new SpeechSynthesisUtterance(getLetterUtteranceText(chars[idx]));
         uChar.lang = 'en-US';
         uChar.rate = 0.9;
         uChar.onend = () => {
@@ -1686,7 +2710,7 @@ function replayCurrentSpelling() {
 }
 
 // Feedback System (無論答對或答錯皆顯示單字卡，按下一題才前進)
-function showFeedback(isCorrect, correctWord) {
+function showFeedback(isCorrect, correctWord, opts = {}) {
     const overlay = document.getElementById('feedback-overlay');
     const card = document.getElementById('feedback-card');
     const correctWordObj = quizWords[quizCurrentIndex];
@@ -1706,6 +2730,16 @@ function showFeedback(isCorrect, correctWord) {
     document.getElementById('feedback-text').innerText = fb.text;
     document.getElementById('feedback-char').innerText = `— ${fb.char} (${fb.anime})`;
     updateAnimeVoiceButtonsUI();
+
+    const capNoteEl = document.getElementById('feedback-cap-note');
+    if (capNoteEl) {
+        if (isCorrect && opts && opts.caseMismatch && correctWordObj) {
+            capNoteEl.innerHTML = `🅰️ 拼對了！專有名詞記得大寫喔：<strong>${correctWordObj.word}</strong>`;
+            capNoteEl.style.display = 'block';
+        } else {
+            capNoteEl.style.display = 'none';
+        }
+    }
 
     // 渲染逐字母拼讀列與完整單字記憶卡（答對與答錯一律顯示）
     if (correctWordObj) {
@@ -1800,7 +2834,8 @@ function speakWord(text, onEnded = null, isBlendingStep = false) {
     };
     u.onend = finish;
     u.onerror = finish;
-    setTimeout(finish, 2200);
+    const timeoutMs = Math.max(2500, Math.min(8000, String(text || '').length * 220 * (storySpeedMode === 'slow' ? 1.8 : 1)));
+    setTimeout(finish, timeoutMs);
     window.speechSynthesis.speak(u);
 }
 
@@ -1844,6 +2879,22 @@ if (typeof module !== 'undefined' && module.exports) {
         onChunkChipClick,
         onBlendButtonClick,
         getWordObjByText,
+        toProgressKey,
+        normalizeTypingAnswer,
+        getActiveLevels,
+        getActiveWordsFlat,
+        getAllCourseWordsFlat,
+        getAllSpellingBeeWordsFlat,
+        getQuizLimitOptions,
+        sliceQuizWordsByLimit,
+        getWordDetail,
+        renderWordDetailModalContent,
+        highlightWordInSentence,
+        setActiveScopeForTest: (scope, customIds) => {
+            activeScope = scope || 'spelling_bee';
+            if (Array.isArray(customIds)) customUnitIds = customIds;
+            wordsCacheMap = null;
+        },
         CHUNK_TYPE_LABELS
     };
 }

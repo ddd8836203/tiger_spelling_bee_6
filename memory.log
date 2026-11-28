@@ -1,0 +1,218 @@
+# 國小六年級 Spelling Bee 終極特訓系統 — 專案執行歷程完整記憶檔 (memory.log)
+建立日期：2026-11-01
+最新更新：2026-11-28 (新增 Discover 3 + Reading with Writing 6 課本詞庫與混考切換系統 `?v=20261128_2`)
+紀錄對象：使用者與 AI Agent 協作全紀錄
+檔案用途：提供日後 AI 重新載入時快速還原上下文、決策背景、已產出檔案與操作細節。
+
+================================================================================
+⚡ 0. 當下狀態快照 (TL;DR Current Snapshot)
+================================================================================
+- **最後更新**：2026-11-28
+- 當前系統狀態：Phase 1 ~ Phase 5、Phase A ~ Phase D、統一 AI 匯出升級、多詞庫混考切換與 **全站 281 詞深度詳解系統（`data/word_details_sb.js` + `data/word_details_courses.js`, `?v=20261128_5`）** 完工，保留既有 `/g6_spelling_users` 與 `rex` 正式帳號 1~100 題紀錄零污染
+- 本地測試伺服器：http://localhost:8086 / http://192.168.0.156:8086
+- 線上正式站點：https://ddd8836203.github.io/tiger_spelling_bee_6/
+- 當前代碼版本：Commit 1967046 + Phase A~D + 統一 AI 匯出 + 多詞庫混考 + 全站深度詳解 (`?v=20261128_5`)
+- 下一步待辦 (Next Actions)：可本機試用詞庫切換與混考選課並推送 GitHub；持續追蹤學員作答熱力數據。
+
+================================================================================
+🧭 一、錨點索引大綱 (Indexed Outline — 標題 + 一句話結論)
+================================================================================
+- [#MEM-1] 階段一 (2026-10-11)：專案初版建置、Git 版本控制導入 (Commit a47e4ec) 與 GitHub Pages 首次發布上線。
+- [#MEM-2] 階段二 (2026-10-31)：制定《英文單字拼讀分塊邏輯規範 (phonics_chunking_logic.md)》，確立 Onset-Rime、Compound、Morpheme、Syllable 四大拆解準則。
+- [#MEM-3] 階段三 (2026-10-31 深夜 ~ 2026-11-01 凌晨)：深度對齊卡通語詞靜音、1~100 熱力表、5 色階梯、3 種排序、放大偷看、必跳單字卡與 Firebase 4 人帳號隔離規格。
+- [#MEM-4] 階段四 (2026-11-01 第一階段實作)：實作常駐 Topbar、5 段字級縮放 (100%~155%, 980px)、4 人帳號隔離與 Firebase 讀寫分離同步機制。
+- [#MEM-5] 階段五 (2026-11-01 第二階段實作)：實作首頁 1~100 題熱力累積表、5 色階梯、3 種排序切換與放大版偷看單字功能。
+- [#MEM-6] 階段六 (2026-11-01 第三階段實作)：測驗頁頂部導覽列升級（上一題/下一題/可收合題號表抽屜/紙筆與打字模式切換）。
+- [#MEM-7] 階段七 (2026-11-01 第四階段實作)：實作必跳完整單字卡與答錯三段式逐字拼讀語音佇列（apple ➔ a-p-p-l-e ➔ apple 卡拉 OK 高亮）。
+- [#MEM-8] 階段八 (2026-11-01 晨間)：完成本地端伺服器測試、推送更新至 GitHub (Commit 1967046) 並建立 4 大專案管理 Log 檔體系。
+- [#MEM-9] 階段九 (2026-11-01 晚間)：Phase A 自然發音拆解全面升級，重構 data.js 100 題消除單塊詞並通過 verify_phase_a.js 100% 驗證。
+- [#MEM-10] 階段十 (2026-11-01 晚間)：Phase B 調用 SAPI Zira 批次合成 186 支微音檔並經 40ms DSP 處理，通過 verify_phase_b.js 100% 驗證。
+- [#MEM-11] 階段十一 (2026-11-01 晚間)：Phase C 實作前端雙軌發音與「🔗 連音拼讀」引擎（蓄力合體發音），通過 verify_phase_c.js 100% 驗證。
+- [#MEM-12] 階段十二 (2026-11-01 晚間)：Phase D UI 語意色彩強化與插槽防折行響應式佈局落地，通過 verify_phase_d.js 與 Phase A~D 全回歸 100% 驗證。
+- [#MEM-13] 階段十三 (2026-11-12)：升級 AGENTS.md v2.0 與專案四大日誌三段式漸進揭露架構重構，消滅重複大綱並無損保留所有歷史決策。
+- [#MEM-14] 階段十四 (2026-11-26)：統一 AI 匯出升級與 `?v=20261126_2` — 接入 `ai_export_core.js` 深色主題彈窗 `#nav-export`（`subjectKey: 'g6_spelling'`、`logsNode: 'g6_spelling_logs'`），保留既有 `/g6_spelling_users`、`rex` 正式帳號零異動與既有未提交變更（未做 `git reset`）。
+- [#MEM-15] 階段十五 (2026-11-28)：新增 Discover 3 (U13~U18) 與 Reading with Writing 6 (U5~U12) 共 184 詞、頂部詞庫下拉選單與「🎯 混考選課」多選系統，並通過全套回歸與 `verify_courses.js` 100% 驗證。
+- [#MEM-16] 階段十六 (2026-11-28)：實作單字深度詳解系統（主卡 3 小標籤 ＋ 分頁彈窗 ＋ Lazy Load）並完成 Discover 3 Unit 17（20 詞）示範詞庫，通過 `verify_word_details.js` 與全套 7 支腳本 100% 驗證。
+- [#MEM-17] 階段十七 (2026-11-28)：將字根／片語拆解列移至單字卡表層，並派發 5 平行 Flash 子代理補齊剩餘課本 161 詞與 Spelling Bee 100 詞詳解（全站 281 詞 100% 覆蓋，`?v=20261128_5`）。
+
+================================================================================
+📖 二、單一真實來源細節 (Single-Source Detailed Specifications)
+================================================================================
+
+### [#MEM-1] 階段一 (2026-10-11)：專案初版建置、Git 版本控制導入與 GitHub Pages 首次發布
+- **專案起源與教材歸檔**：將「岱奇美語 - 3B Spelling Bee Words」100 個核心單字數位化為國小六年級 Spelling Bee 互動練習網站，原始教材圖檔與文字檔完整歸檔於 `單字/` 目錄。
+- **初版系統架構**：完成 100 個單字與 10 個動漫主題關卡之初版靜態網頁（`index.html`、`style.css`、`data.js`、`app.js`），支援動漫短文點讀與基礎測驗。
+- **Git 部署紀錄（整合自 `2026-10-11_dev_log.md`）**：
+  - 建立遠端公開儲存庫 `https://github.com/ddd8836203/tiger_spelling_bee_6.git`。
+  - 透過標準 Git 工作流（`git init` ➔ `git add .` ➔ `git commit -m "first commit"` ➔ `git push -u origin main`）完成首次提交（Commit `a47e4ec`）。
+  - 啟用 GitHub Pages 自動部署服務，建立線上公開存取端點。
+  - 深入探討 Git CLI 指令推送相較於網頁端手動拖曳上傳之版控與完整性優勢。
+
+---
+
+### [#MEM-2] 階段二 (2026-10-31)：制定《英文單字拼讀分塊邏輯規範 (phonics_chunking_logic.md)》
+- **規範制定背景**：為解決國小學童面對 6~10 字母以上長單字硬背易忘之痛點，於專案根目錄制定 `phonics_chunking_logic.md` 教研規範。
+- **四大拆解優先順序與原則**：
+  1. **Onset + Rime（首音+韻基）**：適用於單音節詞（如 `jump ➔ [j]+[ump]`、`chin ➔ [ch]+[in]`），強化基本拼讀直覺。
+  2. **Compound（複合字）**：自然拆解為獨立有意義的基礎單字（如 `greenhouse ➔ [green]+[house]`、`applesauce ➔ [apple]+[sauce]`）。
+  3. **Morpheme（詞素前後綴）**：依字根字首字尾拆分（如 `unlock ➔ [un]+[lock]`、`cloudy ➔ [cloud]+[y]`）。
+  4. **Syllable（音節拆分）**：針對多音節非複合詞進行音節拆解（如 `instrument ➔ [in]+[stru]+[ment]`）。
+- **奠定教研標準**：詳列台灣國小一至六年級學童認知適用的分塊法則，作為全系統 100 個單字色彩區塊切割之單一標準依據。
+
+---
+
+### [#MEM-3] 階段三 (2026-10-31 深夜 ~ 2026-11-01 凌晨)：四大進階功能需求確認與可行性深度對齊
+- **使用者原始痛點與需求提出**：
+  1. 測驗按答對/答錯直接唸出卡通語詞有時很煩，需增加按鈕控制要不要唸，預設「不唸」，且測驗中途可隨時切換。
+  2. 首頁增加像國語網一樣的答對/答錯累積表，點擊數字可直接跳出測驗該單字，用以掌握弱點並加強確認。
+  3. iPad 使用時字太小，每個頁面增加 5 段調整字體大小按鈕，預設為最小（第 1 級）。
+- **三輪深入對齊與補充微調規格**：
+  - **單字卡與拼讀語音閉環**：「不管答對或答錯都必須跳出該單字視窗增加印象，按下一題才會繼續前進；並且答錯除了要唸該單字以外還要拼出來，舉例：先唸出 `apple` 再來拼 `a-p-p-l-e` 一個字母一個字母拼出來，最後再完整唸 `apple`。」
+  - **題號表色階與動態排序**：「預設紙筆模式，有上一題 / 下一題 / 展開題號表；排序希望有 2 種錯題排序：一種是『答錯 − 答對 由大到小排』、一種是『僅看答錯數量』；顏色根據『答錯數 − 答對數』定，最深紅色跟綠色中間再插 3 種顏色就好；偷看單字功能按了連單字一起出現，可以放大框框讓單字看得清楚。」
+  - **跨裝置 Firebase 與測試帳號隔離**：「參考 `C:\@植善課業\AI\Chinese Review_20261010` 的國語網頁設定資料，一併增加使用者概念，主要是 `Rex`，其他測試帳號 `Test 1 / Test 2 / Test 3` 給我測試用，這樣不怕測試的時候影響錯題數紀錄。」
+
+---
+
+### [#MEM-4] 階段四 (2026-11-01 第一階段實作)：全站常駐 Topbar、5 段字級縮放、4 人帳號隔離與 Firebase 同步
+- **常駐 Topbar 與響應式 5 段字級**：
+  - 於全站頂部實作 `.global-topbar`，提供常駐 `1~5` 字級即時切換按鈕、雲端狀態指示燈與使用者身份切換鈕。
+  - 字級比例涵蓋 100% ~ 155%，容器最大寬度同步由 600px 拓寬至 980px，徹底優化 iPad 桌面立架與手持觀看體驗。
+- **4 人帳號隔離系統**：
+  - 實作 `USERS` 陣列（`rex`, `test1`, `test2`, `test3`），正式學員 Rex 受防呆保護禁止清空，測試帳號可隨時重置。
+  - 實作 `migrateLegacyDataToRex()`，啟動時自動將舊版 `localStorage.getItem('spellingProgress')` 無痛平移至 `g6_spelling_u_rex_progress`。
+- **Firebase Realtime Database 讀寫分離同步**：
+  - 掛載 Firebase 即時資料庫（`https://math-review-6-default-rtdb.asia-southeast1.firebasedatabase.app`）。
+  - 統計資料存於 `/g6_spelling_users/{uid}`（採 `Math.max` 防回滾合併策略）；作答流水日誌存於 `/g6_spelling_logs/{uid}/{logKey}`。
+
+---
+
+### [#MEM-5] 階段五 (2026-11-01 第二階段實作)：首頁 1~100 題熱力累積表、5 色階梯、3 種排序與放大版偷看單字
+- **首頁 1~100 題三數熱力累積表**：
+  - 於首頁實作 `#home-heatmap-panel`，方格左上綠字顯示答對次數、右上紅字顯示答錯次數、中央顯示題號。
+- **5 色淨錯階梯與三種排序**：
+  - 實作 `getWordHeatClass()`，依據 `netErr = incorrect - correct` 演算法渲染 5 色階梯（白底灰框 ➔ 翠綠 ➔ 淺黃 ➔ 橘黃 ➔ 珊瑚紅 ➔ 深紅）。
+  - 實作 `sortWordList()` 支援 3 種排序：`🔢 題號順序`、`⚖️ 錯−對排序`、`🔥 僅看答錯數`。
+- **放大版偷看單字模式**：
+  - 實作 `togglePeekWords()`，一鍵將 `.drawer-q-grid` 切換為 `.show-word-mode`（方格寬度自動放大至 132px 以上，完整展示題號、英文單字與中文解釋），點擊任意方格直接以紙筆模式進入測驗。
+
+---
+
+### [#MEM-6] 階段六 (2026-11-01 第三階段實作)：測驗頁頂部導覽列升級（上一題/下一題/展開題號表/模式與語音開關）
+- **測驗頁頂部專屬導覽列**：
+  - 於 `#quiz-screen` 比照國語特訓規格加入頂部控制列：左側 `← 返回`、`📝 紙筆模式 ↔ ⌨️ 打字模式`、`🔇 台詞靜音 ↔ 🔊 朗讀台詞`；右側 `← 上一題`、`🔢 第 X / N 題 ▾`、`下一題 →`。
+- **可收合題號抽屜面板**：
+  - 實作 `#quiz-drawer-panel` 題號抽屜，支援在測驗作答中途隨時展開題號表跳題、即時切換弱點排序或變更作答模式。
+
+---
+
+### [#MEM-7] 階段七 (2026-11-01 第四階段實作)：必跳完整單字卡與答錯三段式逐字拼讀語音（apple ➔ a-p-p-l-e ➔ apple）
+- **強制必跳單字卡**：
+  - 修改 `showFeedback()`，無論答對或答錯皆強制彈出 `#correct-word-hint` 單字卡與 `#feedback-letters-row` 字母方塊列，點擊下一題才可繼續推進。
+- **三段式 Spelling Bee 語音佇列**：
+  - 實作 `speakSpellingSequence()`，答錯時依序執行「完整單字發音（全排藍光）➔ 逐字母發音（單字母黃光放大跳動）➔ 再次完整單字發音（全排藍光）」。
+  - 解決單字母 `'a'` 誤讀為不定冠詞問題（自動轉換為 `'A.'` 發音）。
+  - 單字卡內增設「🔤 重聽拼讀」按鈕供隨時回放。
+
+---
+
+### [#MEM-8] 階段八 (2026-11-01 晨間)：本地端伺服器測試、推送更新至 GitHub 與建立 4 大專案管理 Log 檔
+- **本地伺服器測試驗證**：
+  - 執行 `python -m http.server 8086 --bind 0.0.0.0`，驗證本機（`http://localhost:8086`）與區網（`http://192.168.0.156:8086`）於 iPad 瀏覽器實機測試流暢運作。
+- **GitHub 部署推進**：
+  - 提交 Commit `1967046` 並推送至 `https://github.com/ddd8836203/tiger_spelling_bee_6.git` 的 `main` 分支，更新 GitHub Pages 線上版本。
+- **專案管理日誌體系落地**：
+  - 建立專案根目錄 4 大核心管理日誌：`goals_and_roadmap.log`、`web_architecture_and_design.log`、`source_manifest.log`、`memory.log`。
+
+---
+
+### [#MEM-9] 階段九 (2026-11-01 晚間)：Phase A 自然發音拆解架構全面升級 (data.js 100 題重構)
+- **平行子代理處理**：啟動雙 Flash 子代理平行處理 1~50 與 51~100 單字，精準落地 `phonics_chunking_logic.md` v2.0 教研準則。
+- **全數字庫 100 題重構成果**：
+  - 單塊單字：0（19 個單音節詞全數正確拆解為 Onset + Rime，杜絕未拆解情形）。
+  - 結構分佈：syllable: 47, compound: 15, onset-rime: 18, morpheme: 20。
+  - SAPI SSML 格式相容性處理：所有 `chunks[i].ipa` 均清理空白、括號與斜線，避免語音引擎拋出 FormatException。
+  - 特殊符號修復：#59 usual 之 emoji 依規範替換為 🔁。
+- **自動化驗證**：撰寫並執行 `verify_phase_a.js` 進行語法與資料結構全檢，100% 驗證通過。
+
+---
+
+### [#MEM-10] 階段十 (2026-11-01 晚間)：Phase B B軌微音檔批次合成 + 40ms DSP 處理完成
+- **音訊合成子代理**：啟動 Flash 子代理 (Phase B Audio Synthesizer & DSP Specialist) 執行自動化管線 `build_phase_b.py`。
+- **分塊去重與微音檔合成**：
+  - 100 題 208 個分塊經正規化去重得出 186 個唯一分塊 (Unique Keys)。
+  - 調用 Windows 本機 SAPI Zira 引擎合成 Phoneme SSML，成功率 100% (186/186)，0 錯誤 0 降級。
+- **Python DSP 音訊處理 (scipy + numpy)**：
+  - 實施 40ms 能量閥值截除底噪、頭尾保護過渡與 24,000/27,000 峰值正規化。
+  - 輸出 186 支微音檔至 `audio/chunks/`（總大小 2.78 MB，平均 15.30 KB，均值長度 488.1 ms）。
+- **映射表產出與檢驗**：產出 `data/chunk_audio_map.js` 對照表，經 `verify_phase_b.js` 嚴格全檢 100% 通過。
+
+---
+
+### [#MEM-11] 階段十一 (2026-11-01 晚間)：Phase C 前端雙軌發音與「🔗 連音拼讀」引擎實作完成
+- **雙軌播放器與連音拼讀實作**：
+  - 啟動 Flash 子代理 (Phase C Blending Engine Specialist) 實作 `app.js` 與 `style.css`。
+  - 實作雙軌播放器 `playChunkAudio`：B 軌優先查表播放 186 支微音檔，遇阻自動無縫降級至 A 軌 TTS (`speakAs` 搭配 `SpeechSynthesisUtterance`)。
+- **連音拼讀引擎 (soundItOutBlending)**：
+  - 播放時序：分塊 1 亮起 ➔ 播音 ➔ onended ➔ 70ms 呼吸間隔 ➔ 分塊 2 亮起...
+  - 蓄力合體：所有分塊播畢 ➔ 全體分塊發光 (`.blending-all-highlight`) ➔ 120ms 蓄力 ➔ `speakWord` 朗讀完整單字。
+  - 防呆與中斷：提供 `stopBlending()` 與 `cancelAllSpeech()`，跳題或重播時瞬時中止上段佇列。
+- **單字卡互動重構**：
+  - 重構 `generateStudyCardHTML` 單字卡：每個分塊轉為互動按鈕膠囊、顯示音標、新增「🔗 拼讀」按鈕、記憶錨點標籤與自然發音類型標籤。
+- **自動化驗證**：撰寫 `verify_phase_c.js`，測試 Key 對齊、Fallback 機制、時序中斷與 100 題卡片 HTML 渲染，100% 驗證通過。
+
+---
+
+### [#MEM-12] 階段十二 (2026-11-01 晚間)：Phase D UI 語意色彩強化與插槽防折行響應式佈局完成
+- **UI 佈局與色彩實作**：啟動 Flash 子代理 (Phase D UI Layout & Phonics CSS Specialist) 實作 `style.css` 與 `app.js`。
+- **Section 8-2 插槽防折行響應式佈局**：
+  - `.spelling-letters-row` 容器採用 `flex-wrap: nowrap`, `overflow-x: auto`, `max-width: 100%`, `justify-content: safe center`，配置 3px 微型精緻捲軸。
+  - `.spell-letter-box` 加上 `flex-shrink: 0`，落實 3 級長度動態自適應級距（`letter-len-short`, `medium`, `long`），與 `--font-scale` (1~5 級) 全面連動。
+  - 7 字母以上長詞（如 `applesauce`、`greenhouse`、`instrument`）在 iPad / 手機上自動收斂寬度，徹底杜絕折行破版。
+- **Section 8-1 語意角色色彩**：落實 Onset/Prefix (冰藍)、Rime/Root (暖琥珀黃)、Coda (蜜桃粉橘)、Compound (薰衣草紫)、Suffix (薄荷綠)、Syllable (馬卡龍輪替)。
+- **全套回歸驗證**：撰寫 `verify_phase_d.js`，並完成 Phase A、B、C、D 四階段全套自動化回歸檢驗，全數 100% 通過。
+
+---
+
+### [#MEM-13] 階段十三 (2026-11-12)：AGENTS.md v2.0 升級與專案核心日誌三段式漸進揭露重構
+- **行為準則升級**：升級 `AGENTS.md` 至 v2.0，確立「⚡ 0. 當下狀態快照 (前 25 行) ➔ 🧭 一、錨點索引大綱 (每項 1 行含唯一錨點與結論) ➔ 📖 二、單一真實來源細節 (對應章節展開)」之三段式漸進揭露結構規範。
+- **日誌無損重構**：
+  - 廢除原先重複冗長之「目錄導覽」與「一、條列式大綱」，消滅同檔雙重維護漏改風險。
+  - 完整修復階段 9~12 格式斷層，將其全部納入 `[#MEM-9]` ~ `[#MEM-12]` 標準標題與細節體系。
+  - 100% 零資料遺失保留所有 Commit Hash (`a47e4ec`, `1967046`)、驗證腳本 (`verify_phase_a.js` ~ `verify_phase_d.js`)、數值參數與技術決策背景。
+
+---
+
+### [#MEM-14] 階段十四 (2026-11-26)：統一 AI 匯出升級與 `?v=20261126_2`
+- **統一匯出核心升級**：引入共用核心 `ai_export_core.js`（`subjectKey: 'g6_spelling'`、`logsNode: 'g6_spelling_logs'`），透過 `#nav-export` 綁定 `openAiExportModal()` 呼叫 `window.AIExportCore.openExportModal()` 渲染深色主題彈窗（`theme: 'dark'` / `.aix-wrap.is-dark`），支援時間區間篩選、逐題勾選、自動分卷/整份切換與雲端 `$key` 按需拉取。
+- **防快取與安全保留**：`index.html` 靜態資源統一更新至 `?v=20261126_2`；嚴格保留既有 `/g6_spelling_users` 與正式帳號 `rex` 零異動，並保留原本未提交變更未執行 `git reset`。
+
+---
+
+### [#MEM-15] 階段十五 (2026-11-28)：新增 Discover 3 (U13~U18) 與 Reading with Writing 6 (U5~U12) 課本詞庫與混考切換系統
+- **平行 Flash 生成詞庫 (`data_courses.js`)**：派發 3 個平行 Flash 子代理產出 14 單元共 184 筆詞條（ID 101~284），包含 36 個多字片語、16 個專有名詞與 `bloom (v.)`、`water (v.)` 動詞標記，合併後清除暫存目錄 `./temp/`。
+- **頂部詞庫切換與本週混考 (`index.html`, `style.css`, `app.js`)**：
+  - 於 `.global-topbar` 下方新增 `.topbar-scope-row`（`#scope-select` 分組下拉選單 + `🎯 混考選課` 多選彈窗），並於首頁新增「📖 本範圍單字總覽」快捷入口。
+  - 單課維持完整呈現不強制拆 Part A/B；當單關字數超過 10 詞時，測驗前可選 `前 10 個`、`前 15 個`（每 +5 遞增）或 `全考`；混考勾選 2 課以上自動提供「🎯 全部混考合輯」關卡，無動漫故事單元自動隱藏故事朗讀區。
+- **防雷與相容性升級**：
+  - `toProgressKey()` 將 `.` 轉 `_dot_`（解決 `Mt. Everest` 寫入 Firebase HTTP 400），且將課本進度分離至 `/g6_spelling_courses_users/{uid}.json`，完整保護原 `/g6_spelling_users/{uid}`。
+  - 跨課重複詞（`glass`, `brave`, `strong`）共用熟練度並在熱力表去重；多字片語支援 `.is-phrase` 分組換行拼讀與動態 TTS 超時；專有名詞聽打不分大小寫放行並於單字卡及回饋彈窗提醒大寫。
+- **自動化驗證全數通過**：`verify_phase_a.js`、`verify_phase_b.js`、`verify_phase_c.js`、`verify_phase_d.js` 與新增 `verify_courses.js` 全數 100% PASS（exit code 0），資源版號更新至 `?v=20261128_2`。
+
+---
+
+### [#MEM-16] 階段十六 (2026-11-28)：單字深度詳解系統（主卡 3 小標籤 ＋ 分頁彈窗 ＋ Lazy Load）與 Unit 17 示範詞庫
+- **漸進揭露介面 (`index.html`, `style.css`, `app.js`)**：
+  - 有詳解資料的單字卡維持極簡（① 詞性/三態膠囊 ＋ ⑦ 一句口訣），底部新增 `🧬 字源記憶`、`🔗 比較延伸`、`💬 例句點讀` 三顆小標籤，點擊即開 `#word-detail-modal`（`z-index: 1100`）對應分頁。
+  - 彈窗內支援「比較延伸」雙字 `🔊` 聽音對比、「例句三態」目標字高亮與正常 (`0.85x`) / 慢速 (`0.55x`) 朗讀，且可安全疊加在測驗回饋彈窗上不跳題。
+- **Lazy Load 與 Unit 17 示範樣板 (`data/word_details_courses.js`)**：
+  - 派發 Flash 子代理產出 Discover 3 Unit 17 全數 20 詞（含動詞三態、`lightning`←`lighten` 原型三態、6 個 `look ...` 空間核心邏輯與真字源），於進入課本範圍時動態載入。
+  - 資源版號更新至 `?v=20261128_3`，經 `verify_word_details.js` 與全回歸 100% PASS。
+
+---
+
+### [#MEM-17] 階段十七 (2026-11-28)：表層字根拆解列與全站 281 詞深度詳解補齊 (`?v=20261128_5`)
+- **表層字根列 (`app.js`, `style.css`)**：於 `generateStudyCardHTML()` 在釋義與口訣之間新增 `.study-structure-line`（直接展示 `detail.structure.parts` 與 `origin` 來源標籤）。
+- **全站 281 詞詳解補齊 (`data/word_details_sb.js`, `data/word_details_courses.js`)**：
+  - 派發 5 個平行 Flash 子代理生成 Spelling Bee 100 詞及課本剩餘 161 個不重複詞條，合併產出 `data/word_details_sb.js`（100 詞）與完整版 `data/word_details_courses.js`（181 詞，含 `mt_dot_ everest` 與 `bloom`/`water` 動詞三態），並清理 `./temp/`。
+  - `ensureWordDetailsLoaded()` 與 `ensureActiveScopeDetailsLoaded()` 擴充支援 `'sb'` 與 `'courses'` 雙詞庫按需 Lazy Load，資源版號更新至 `?v=20261128_5`。
+- **全套自動化驗收**：`verify_phase_a~d.js`、`verify_courses.js`、`verify_word_details.js`（全 281 詞全檢）與 `verify_logs_upgrade.js` 全數 100% PASS。

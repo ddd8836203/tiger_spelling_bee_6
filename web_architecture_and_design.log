@@ -1,0 +1,223 @@
+# 國小六年級 Spelling Bee 終極特訓系統 — 詳細設計架構、目標與設計原因 (web_architecture_and_design.log)
+
+⚡ 0. 當下狀態快照 (TL;DR Current Snapshot)
+--------------------------------------------------------------------------------
+- 建立日期：2026-11-01
+- 最後更新：2026-11-28
+- 當前狀態：Phase A~D 雙軌語音架構、統一 AI 匯出、多詞庫混考切換與 **全站 281 詞深度詳解系統 (`data/word_details_sb.js` + `data/word_details_courses.js`, `?v=20261128_5`)** 完工上線，日誌維持三段式漸進揭露架構
+- 適用對象：使用者（Rex 國小六年級）、維護 AI Agent、英語教學人員
+- 線上網址：https://ddd8836203.github.io/tiger_spelling_bee_6/
+- 本地測試：http://localhost:8086 / http://192.168.0.156:8086
+- 核心資料庫：Firebase Realtime Database (math-review-6)
+- 下一步待辦 (Next Actions)：
+  1. 持續追蹤 Rex 雲端錯題累積數據（含 Spelling Bee 與課本單元雙節點）。
+  2. 依據正式比賽與每週小考進度微調單字拼讀記憶提示。
+--------------------------------------------------------------------------------
+
+🧭 一、錨點索引大綱 (Indexed Outline — 標題 + 一句話結論)
+--------------------------------------------------------------------------------
+- [#ARCH-1] 詳細系統設計架構與目錄分工：Zero-Build Vanilla SPA 零構建純靜態單頁架構，秒級加載且無編譯相依。
+- [#WHY-2.1] 動漫台詞語音預設改為「靜音」原因：消除高頻刷題時中文台詞干擾，支援中途即時切換與瞬時靜音。
+- [#WHY-2.2] 必跳單字卡與三段式拼讀語音原因：模擬正式 Spelling Bee 聽看聽閉環，強制「單字 ➔ 逐字高亮 ➔ 單字」視覺與聽覺深度重構。
+- [#WHY-2.3] Web Speech API 單字母 'a' 轉 'A.' 原因：規避 en-US 語系將單字元 'a' 弱化誤讀為不定冠詞 /ə/ 之底層陷阱。
+- [#WHY-2.4] 5 色淨錯階梯與放大版偷看單字原因：依淨錯次數定義 5 色階梯，提供雙錯題排序並支援 show-word-mode 寬版抽考。
+- [#WHY-2.5] 錯題連刷模式作答當下不重排 quizWords 原因：避免作答當下題目移位造成跳號跳題，維持上一題/下一題動線絕對穩定。
+- [#WHY-2.6] iPad 5 段字體放大同步放寬容器至 980px 原因：字體最高放大至 1.55 倍時拓寬容器，徹底消除長單字斷行與兩側留白問題。
+- [#WHY-2.7] Firebase 雙節點隔離與 `toProgressKey()` Key 消毒原因：保護原 `/g6_spelling_users` 零污染，並將 `Mt. Everest` 句點轉為 `_dot_` 防 HTTP 400 寫入失敗。
+- [#WHY-2.8] 多字片語換行拼讀與專有名詞大小寫寬鬆判分原因：讓 23 字元長片語透過 `.is-phrase` 自動分組換行且聽打寬鬆放行並於卡片提示大寫。
+- [#WHY-2.9] 單字深度詳解採「主卡 3 小標籤 + 分頁彈窗 + Lazy Load」原因：避免主卡資訊過載妨礙 12 歲學童吸收，同時把 300KB+ 深度資料獨立分檔按需載入，維持首頁秒開與 `data.js` 零異動。
+- [#SPEC-3] 資料結構規格與 Phase A~D 雙軌語音/CSS 架構：定義 100 題單字物件、186 支微音檔、雙軌播放器與 3 級長度插槽防折行。
+- [#SPEC-COURSES] 多詞庫切換架構、`data_courses.js` 與混考去重規格：收錄 Discover 3 + RwW6 共 14 單元 184 詞、頂部下拉與「🎯 混考選課」多選系統。
+- [#SPEC-WORD-DETAILS] 單字 8 維度深度詳解資料規格與彈窗規範：定義 `WORD_DETAILS_MAP` 資料模型、3 分頁結構、雙聲比較與例句點讀互動。
+- [#MOD-4] 五大核心模組與互動邏輯細節：常駐頂部控制列、首頁/抽屜熱力網格、測驗頂部導覽列、三段式語音佇列與 4 人帳號沙盒。
+- [#SYNC-5] 跨設備同步與雲端讀寫分離架構：Firebase math-review-6 拓撲、Math.max 防回滾合併及 migrateLegacyDataToRex 遷移機制。
+- [#SPEC-AI-EXPORT] 統一「匯出給 AI（Gemini Canvas 4D 互動網頁）」與做法 B+ `*_logs` 時間紀錄規格：透過共用核心 `ai_export_core.js` 支援時間區間篩選、逐題勾選、自動分卷/整份切換與雲端 `$key` 按需拉取。
+
+================================================================================
+📖 二、單一真實來源細節 (Single-Source Detailed Specifications)
+================================================================================
+
+### [#ARCH-1] 詳細系統設計架構 (Detailed System Architecture)
+- **架構原則**：採用「Zero-Build Vanilla SPA」零構建純靜態單頁架構（HTML5 + CSS3 變數系統 + Vanilla ES6+），無需 Node.js 打包或 Webpack/Vite 編譯，本地雙擊或透過 GitHub Pages 即刻秒開。
+- **目錄分工職責**：
+  ```text
+  c:/@植善課業/AI/Tiger_spelling Bee_6 年級/
+  ├── index.html                    # 應用骨架、常駐頂部控制列、首頁熱力表、測驗抽屜與回饋彈窗
+  ├── style.css                     # CSS 變數縮放系統 (--font-scale)、5 色熱力階梯、字母高亮動畫、插槽防折行
+  ├── data.js                       # 題庫資料層（10 關動漫主題故事 + 100 個 Spelling Bee 單字物件）
+  ├── app.js                        # 核心控制器（帳號隔離、Firebase 同步、熱力表排序、三段式語音佇列、雙軌發音）
+  ├── phonics_chunking_logic.md     # 英文單字拼讀分塊邏輯規範 (v2.0)
+  ├── build_phase_b.py              # Phase B SAPI Zira 批次微音檔合成與 40ms DSP 處理管線腳本
+  ├── audio/
+  │   └── chunks/                   # 186 支微音檔 (.wav，24kHz/16-bit Mono，均長 488ms)
+  ├── data/
+  │   └── chunk_audio_map.js        # 186 支微音檔查找對照表
+  ├── 單字/
+  │   ├── Tiger_spelling bee 六年級.HEIC  # 實體單字表原始拍攝圖檔
+  │   └── Tiger_spelling bee 六年級.txt   # 1~100 號單字純文字轉錄檔
+  ├── goals_and_roadmap.log         # 專案教育目標與路線圖規格書
+  ├── memory.log                    # 專案完整協作記憶與變更歷程檔
+  ├── source_manifest.log           # 教材來源與 100 單字數位化清冊
+  └── web_architecture_and_design.log # 系統架構與設計決策白皮書 (本檔案)
+  ```
+
+---
+
+### [#WHY-2.1] 為什麼動漫台詞語音預設改為「靜音（不唸）」且允許測驗中隨時切換？
+- **原先痛點**：初版每次按下「答對 / 答錯」都會強制用中文語音高音調朗讀動漫台詞（如「我要成為海賊王！」），在連續快速刷題或安靜練習英文聽力時非常吵雜且打斷英文語感。
+- **改進決策**：將 `animeVoiceEnabled` 預設為 `false`（🔇 台詞靜音），並在測驗頂部導覽列與回饋彈窗右上角同時放置切換按鈕。一旦在朗讀途中切換為靜音，立即呼叫 `window.speechSynthesis.cancel()` 瞬間閉嘴。
+
+---
+
+### [#WHY-2.2] 為什麼無論答對或答錯都「強制跳出完整單字卡」且答錯必播「單字 ➔ a-p-p-l-e ➔ 單字」？
+- **記憶強化考量**：即使學生當下猜對或寫對，多看一眼彩色音節拆解與中文諧音也能鞏固長期記憶；而答錯時不能只看文字，必須模擬真實 Spelling Bee 舞台標準流程：
+  1. 先聽完整單字發音（建立整體聲音輪廓）
+  2. 逐字母聽取 `a - p - p - l - e` 同時盯著畫面跳動高亮的字母框（建立精確字母序列）
+  3. 最後再聽一次完整單字發音（將字母序列收斂回完整單字讀音）
+
+---
+
+### [#WHY-2.3] 為什麼 Web Speech API 逐字母拼讀時，單字母 'a' 必須轉換為 'A.'？
+- **語音引擎底層陷阱**：瀏覽器的 `SpeechSynthesisUtterance` 在 `en-US` 語系下，若傳入單一字元 `'a'`，常將其判定為英文不定冠詞而發出弱化母音 `/ə/`（uh），而非字母名稱 `/eɪ/`。
+- **工程解法**：在 `getLetterUtteranceText(ch)` 中，將單字母 `'a'` 轉換為大寫加句號 `'A.'`，並以獨立的 `SpeechSynthesisUtterance` 搭配 `130ms` 間隔佇列派送，確保在 Windows、macOS 與 iPad Safari 上 100% 清楚唸出標準字母音 `/eɪ/` 且絕不黏音。
+
+---
+
+### [#WHY-2.4] 為什麼題號累積表採用「5 色（錯−對）階梯」並支援「放大版偷看單字」與「2 種錯題排序」？
+- **色彩降噪**：遵循使用者指定，不採用過多複雜漸層，直接以 `netErr = incorrect - correct` 定義 5 種明確狀態色：
+  - 綠色（`≤ 0`）↔ 淺黃（`1`）↔ 橘黃（`2`）↔ 珊瑚紅（`3`）↔ 最深紅（`≥ 4`）。
+- **兩種錯題排序滿足不同複習階段**：
+  - `⚖️ 錯−對排序`：抓出「目前還沒補救回來」的當下弱點。
+  - `🔥 僅看答錯數`：抓出「歷史累計錯最多次」的頑固弱點，避免因後來答對幾次就在總複習時被忽略。
+- **放大版偷看單字（`show-word-mode`）**：純數字格（`46px × 42px`）適合鳥瞰全局，但家長抽考或學生想直接掃描紅格是哪些單字時，按一下「👀 偷看單字」即將網格切換為寬版卡片（`show-word-mode`，最小寬度 `132px`），讓單字與中文清晰易讀。
+
+---
+
+### [#WHY-2.5] 為什麼在「錯題排序」連刷模式下，作答當下不立即重排 quizWords 陣列？
+- **防跳號防呆設計**：若學生在「錯−對排序」下作答第 1 題並答對，該題的 `錯−對` 分數會立即下降。若此時瞬間重排 `quizWords` 陣列，原本的第 2 題會遞補成第 1 題，當學生按下 `quizCurrentIndex++`（下一題）時就會直接跳過原第 2 題！
+- **工程解法**：作答當下僅即時更新格子的數字角標與底色，保持當前 `quizWords` 陣列順序穩定，讓「上一題 / 下一題」動線絕對可預期；僅在重新進入測驗或手動點擊排序按鈕時才重新洗牌順序。
+
+---
+
+### [#WHY-2.6] 為什麼 iPad 5 段字體放大時，必須同步將 .app-container 從 600px 放寬至 980px？
+- **排版連動原理**：若僅放大字體（最高 `1.55` 倍）而維持 `600px` 窄容器，長單字的分塊（如 `ap - ple - sauce`）與故事句子會在 iPad 螢幕中央頻繁斷行，兩側卻留下大片空白。透過 `FONT_SCALES` 同步將 `--container-max-w` 由 `600px` 階梯放寬至 `980px`，完美釋放 iPad 橫向與直向視野。
+
+---
+
+### [#WHY-2.7] 為什麼採用 Firebase 雙節點隔離與 `toProgressKey()` Key 消毒？
+- **保護 Rex 既有 1~100 題正式紀錄**：原本 `/g6_spelling_users/{uid}.json` 與 `localStorage` 鍵 `g6_spelling_u_{uid}_progress` 維持只存 Spelling Bee 100 詞，避免混入課本單字後改變 `masteredIds` / `correctCounts` 統計口徑。新增課本進度獨立存於 `g6_spelling_u_{uid}_course_progress` 與 `/g6_spelling_courses_users/{uid}.json`。
+- **規避 Firebase 非法字元陷阱**：Firebase Realtime Database 嚴禁 JSON key 含有 `.` `#` `$` `[` `]` `/`。課本詞條 `Mt. Everest` 含句點 `.`，若直接當 key 會觸發 HTTP 400 拒絕整包上傳；`toProgressKey()` 統一將 `.` 轉為 `_dot_` 並清理非法字元，同時保持 Spelling Bee 100 詞 key 與原本 `word.toLowerCase()` 100% 等價。
+- **跨課重複詞自然共用熟練度**：`glass`（D3 U13/U14）、`strong`（D3 U15/RwW6 U10）、`brave`（D3 U16/RwW6 U10）共用同一 `toProgressKey(w.word)`，跨單元或混考時僅計算一次熟練度並在熱力表自動去重。
+
+---
+
+### [#WHY-2.8] 為什麼多字片語採分組換行拼讀，且專有名詞採「大小寫寬鬆放行 + 卡片提醒」？
+- **長片語防爆版**：原 `.spelling-letters-row` 為單字設計 `flex-wrap: nowrap`，遇到 23 字元片語（如 `the bottom of the ocean`、`across the street from`）會超出視窗。新增 `.spelling-letters-row.is-phrase` 與 `.spell-word-group`，以單字為單位保留群組不拆字且組間自動換行；語音佇列 `speakSpellingSequence()` 遇空白字元暫停 `240ms` 換氣不發音、`.` 唸 `dot`，且 `speakWord()` 依字元長度動態計算安全超時（2.5s ~ 8s）。
+- **降低 12 歲學童聽打挫折感**：專有名詞（`Spanish`, `Australia`, `Mt. Everest` 等 16 詞）若因手機鍵盤未切換大小寫即判錯，易造成挫敗；故 `normalizeTypingAnswer()` 以小寫與空白/句點正規化比對放行，但單字卡顯示 `🅰️ 注意大寫`，且若答對但未輸入正確大寫，回饋彈窗顯示 `#feedback-cap-note` 提醒正確大小寫。
+
+---
+
+### [#WHY-2.9] 為什麼單字深度詳解採「主卡 3 小標籤 + 分頁彈窗 + Lazy Load」？
+- **防認知過載（Progressive Disclosure）**：一次把字源、諧音、情境、詞族、易混淆詞、例句與三態全塞在主卡，12 歲學童容易視覺疲勞。主卡只保留「① 詞性/動詞三態膠囊 ＋ ⑦ 一句口訣」與底部 3 顆小標籤（`🧬 字源記憶`、`🔗 比較延伸`、`💬 例句點讀`），想深究時才點開彈窗。
+- **不塞爆首頁與測驗零中斷**：深度詳解獨立置於 `data/word_details_courses.js`，由 `ensureWordDetailsLoaded('courses')` 於進入課本範圍時動態插入 `<script>` 載入，不拖慢首頁載入且完全不動 `data.js`。彈窗層級設為 `z-index: 1100` 疊在 `#feedback-overlay`（`z-index: 100`）之上，關閉後不影響目前作答進度。
+
+---
+
+### [#SPEC-3] 資料結構規格與 Phase A~D 雙軌語音/CSS 架構 (Data Schema & Phonics Audio Architecture)
+
+#### 3.1 單字物件標準規格 (`data.js`)
+```javascript
+{
+  id: 2,                                // 全域唯一題號 (1 ~ 100)
+  word: "applesauce",                   // 標準英文單字
+  segments: ["ap", "ple", "sauce"],     // 彩色拼讀分塊陣列
+  meaning: "蘋果醬",                     // 中文核心字義
+  mnemonic: "諧音「阿婆說吃」，阿婆說吃蘋果醬對身體好！", // 諧音或字根記憶口訣
+  emoji: "🍎",                          // 視覺錨點圖示
+  chunks: [                             // Phase A 結構化分塊
+    { text: "ap", ipa: "æp", type: "syllable", role: "syllable" },
+    { text: "ple", ipa: "pəl", type: "syllable", role: "syllable" },
+    { text: "sauce", ipa: "sɔs", type: "syllable", role: "syllable" }
+  ]
+}
+```
+
+#### 3.2 Phase A~D 雙軌語音與防折行響應式佈局架構
+1. **Phase A（自然發音拆解架構）**：
+   - 100 題單字全數拆解為結構化 `chunks`，單塊單字數降至 0（19 個單音節詞全數切為 Onset + Rime）。
+   - 結構類別：`syllable` (47), `compound` (15), `onset-rime` (18), `morpheme` (20)。
+2. **Phase B（B 軌微音檔合成與 40ms DSP）**：
+   - 100 題 208 個分塊去重產出 186 支微音檔（`audio/chunks/`），24kHz/16-bit Mono WAV。
+   - 透過 Python DSP 實施 40ms 能量閥值截噪與峰值正規化，產出 `data/chunk_audio_map.js`。
+3. **Phase C（前端雙軌播放器與連音拼讀引擎）**：
+   - 實作 `playChunkAudio(chunkKey)`：B 軌微音檔優先查表，失敗時無縫降級至 A 軌 TTS (`SpeechSynthesisUtterance`)。
+   - 實作 `soundItOutBlending(wordObj)`：逐塊播音高亮（70ms 呼吸間隔）➔ 蓄力全體發光（120ms）➔ `speakWord` 朗讀完整單字。
+4. **Phase D（UI 語意色彩與防折行插槽佈局）**：
+   - 6 大語意色彩：冰藍 (Onset/Prefix)、暖琥珀黃 (Rime/Root)、蜜桃粉橘 (Coda)、薰衣草紫 (Compound)、薄荷綠 (Suffix)、馬卡龍輪替 (Syllable)。
+   - 防折行響應式插槽：`.spelling-letters-row` 容器採 `flex-wrap: nowrap`，搭配 3 級長度自動縮放（short, medium, long），讓長詞（如 `applesauce`, `greenhouse`, `instrument`）在 iPad 與手機直屏皆不折行破版。
+
+---
+
+### [#MOD-4] 五大核心模組與互動邏輯細節 (Module & Interaction Details)
+- **4.1 全站常駐頂部控制列 (Global Topbar)**：
+  - 提供 `1~5` 字級放大按鈕（100% ~ 155% 連動寬度 600px ~ 980px）。
+  - 雲端同步指示燈（離線灰色、同步中閃爍、已同步綠色）。
+  - 使用者切換按鈕，支援在 Rex 與測試帳號間切換。
+- **4.2 首頁與測驗抽屜 1~100 題熱力表 (Heatmap Grid)**：
+  - 左上綠字＝答對次數、右上紅字＝答錯次數、中央＝題號。
+  - 支援 3 種排序：`🔢 題號順序`、`⚖️ 錯−對排序`、`🔥 僅看答錯數`。
+  - 支援「👀 偷看單字」功能（`show-word-mode`），放大方框直接顯示單字與中文。
+- **4.3 測驗頂部導覽列與雙模式引擎 (Quiz Navigation & Modes)**：
+  - 支援「📝 紙筆模式 ↔ ⌨️ 打字模式」無縫切換。
+  - 提供「← 上一題」、「🔢 第 X / N 題 ▾」、「下一題 →」靈活跳題。
+  - 支援「🔇 台詞靜音 ↔ 🔊 朗讀台詞」即時切換。
+- **4.4 三段式 Spelling Bee 語音佇列與卡拉 OK 高亮引擎**：
+  - 答錯自動觸發：完整單字 ➔ 逐字母拼讀（單字母黃光跳動高亮）➔ 完整單字。
+  - 支援「🔤 重聽拼讀」按鈕隨時重播。
+- **4.5 4 人帳號隔離與測試數據一鍵清除中心**：
+  - 正式學員 `🦖 Rex`（受保護帳號，禁止一鍵清除）。
+  - 測試帳號 `🧪 Test 1 ~ 3`（可一鍵重置本機與雲端數據，供除錯測試使用）。
+
+---
+
+### [#SYNC-5] 跨設備同步與雲端讀寫分離架構 (Cloud Sync & Firebase Architecture)
+- **5.1 Firebase 拓撲結構 (`math-review-6`)**：
+  - 與六上國語/數學共用同一 Realtime Database 實例：
+    `https://math-review-6-default-rtdb.asia-southeast1.firebasedatabase.app/`
+  - 統計結點：`/g6_spelling_users/{uid}`
+  - 流水日誌結點：`/g6_spelling_logs/{uid}/{timestamp_wordId}`
+- **5.2 跨設備計數合併演算法**：
+  - 讀取雲端與本機時採 `Math.max(localCount, cloudCount)`，防止 iPad 與電腦切換時進度被舊資料覆寫。
+- **5.3 舊版資料無痛遷移機制**：
+  - 啟動時透過 `migrateLegacyDataToRex()` 自動檢測早期 `localStorage` 中的 `spellingProgress`，無縫遷移至 Rex 專屬命名空間 `g6_spelling_u_rex_progress`，確保歷史練習數據零遺失。
+
+---
+
+### [#SPEC-AI-EXPORT] 統一「匯出給 AI（Gemini Canvas 4D 互動網頁）」與做法 B+ `*_logs` 時間紀錄規格
+- **共用核心與版號**：`index.html` 引入 `ai_export_core.js`，並將靜態資源（`style.css`、`data.js`、`data/chunk_audio_map.js`、`ai_export_core.js`、`app.js`）防快取版號統一更新至 `?v=20261126_2`。
+- **專案配置**：
+  - `subjectKey`: `'g6_spelling'`
+  - `logsNode`: `'g6_spelling_logs'`
+  - 入口函式：頂部 `#nav-export` 按鈕綁定 `openAiExportModal()`，呼叫 `window.AIExportCore.openExportModal(...)` 渲染**深色主題彈窗**（`SUBJECT_PROFILES.g6_spelling.theme === 'dark'` / `.aix-wrap.is-dark`），匯入 `allWords`、錯題數與本機 `recent_logs`。
+- **核心能力（做法 B+）**：支援時間區間篩選、逐題勾選、自動分卷/整份切換與 Firebase `/g6_spelling_logs/{uid}` 雲端 `$key` 按需拉取，延續既有 `/g6_spelling_logs/{uid}/{timestamp}_{wordId}.json` 逐題寫入機制；`allQuestionsMap` 涵蓋全 284 題（ID 1~284），`errorBookIds` 與 `errorCounts` 依目前選定詞庫範圍動態彙整。
+
+---
+
+### [#SPEC-COURSES] 多詞庫切換架構、`data_courses.js` 與混考去重規格
+- **詞庫檔案與架構**：`data_courses.js` 匯出 `COURSE_CATALOG`（Discover 3 U13~U18 共 6 單元 120 詞，ID 101~220；Reading with Writing 6 U5~U12 共 8 單元 64 詞，ID 221~284）。
+- **詞性與特殊標記**：`bloom` (`#171`) 與 `water` (`#180`) 保留 `pos: "v."` 並於卡片顯示 `(v.)` 標籤，避免輸入或 TTS 誤讀 `(v)`；含空白多字片語使用 `chunkType: "phrase"`。
+- **頂部詞庫選擇列 (`.topbar-scope-row`)**：
+  - 下拉選單 `#scope-select` 支援 `spelling_bee`、`custom`、`book:discover3`、`book:rww6` 及 14 個 `unit:<unitId>`（狀態持久化於 `g6_spelling_active_scope`）。
+  - 單課維持完整單張卡片不強制拆 Part A/B；當單關字數 `> 10` 時，關卡頁 `#level-quiz-limit-bar` 自動提供 `前 10 個`、`前 15 個`（每 +5 遞增）至 `全考` 膠囊選項，由 `sliceQuizWordsByLimit()` 取前 N 題隨機出題；無故事單元的關卡自動隱藏故事控制列與故事框，顯示 `#unit-no-story-banner`。
+  - 「🎯 混考選課」按鈕開啟多選彈窗，自由勾選 1~N 課記憶於 `g6_spelling_custom_units`，勾選 2 課以上自動提供「🎯 全部混考合輯」關卡，並於 `getActiveWordsFlat()` 依 `toProgressKey()` 去重顯示。
+
+---
+
+### [#SPEC-WORD-DETAILS] 單字 8 維度深度詳解資料規格與彈窗規範
+- **雙檔案獨立 Lazy Load**：`data/word_details_sb.js`（Spelling Bee 全 100 詞）與 `data/word_details_courses.js`（課本 14 單元去重 181 詞）各自透過 IIFE 寫入 `window.WORD_DETAILS_MAP`，由 `ensureActiveScopeDetailsLoaded()` 依目前詞庫按需載入並自動觸發 `refreshVisibleStudyCards()` 更新已渲染卡片。
+- **主卡表層與彈窗分層**：
+  - 主卡表層精簡呈現：`.pos-detail-pill`（詞性/三態）、`.study-structure-line`（字根／片語拆解 `parts` ＋ 來源 `origin`）、`finalFormula` 口訣與底部 3 顆小標籤（`🧬 字源記憶`、`🔗 比較延伸`、`💬 例句點讀`）。
+  - `posTag` / `posBadgeText` / `posDetail` / `verbForms`：動詞與動詞片語含三態、動詞衍生詞含原型與三態；非動詞僅標正常詞性且嚴禁出現「非動詞」字樣。
+  - `isPhrase` + `structure { parts, origin, explanation }`：單字採真實字源與構詞拆解；片語採空間方向／生活概念／專有名詞邏輯。
+  - `homophone { sound, association }`、`scenario`、`logicLinks[]`、`confusables[]`（含 `word`, `ipa`, `meaning`, `diff` 與雙聲 `speakDetailText` 發音鈕）、`finalFormula`、`example { en, zh }`（目標字 `<mark class="detail-ex-hl">` 高亮 + 0.85x / 0.55x 朗讀）。
+- **目前收錄範圍**：全站 100% 覆蓋（Spelling Bee 100 詞 ＋ Discover 3 & Reading with Writing 6 共 181 不重複詞，合計 281 筆詳解）。
