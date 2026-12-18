@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spelling Bee 終極特訓</title>
-    <link rel="stylesheet" href="style.css?v=20261128_5">
+    <link rel="stylesheet" href="style.css?v=20261218_1">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -61,8 +61,9 @@
             <h1 class="main-title" id="home-main-title">🐝 Spelling Bee<br><span class="highlight" id="home-sub-title">特訓班</span></h1>
             
             <div class="home-action-row">
-                <button onclick="openMistakeBank()" class="btn btn-danger btn-large" style="box-shadow: 0 0 20px rgba(244, 63, 94, 0.4);">
+                <button id="btn-home-mistake-bank" onclick="openMistakeBank()" class="btn btn-danger btn-large" style="box-shadow: 0 0 20px rgba(244, 63, 94, 0.4);">
                     <span style="font-size: 20px;">📓 進入錯題本</span>
+                    <span id="home-mistake-badge" class="mistake-count-pill" style="display: none;">0</span>
                 </button>
                 <button onclick="openScopeStudyAll()" class="btn btn-primary btn-large" id="btn-scope-study-all" style="box-shadow: 0 0 20px rgba(56, 189, 248, 0.3);">
                     <span style="font-size: 20px;">📖 本範圍單字總覽</span>
@@ -147,6 +148,11 @@
                     回首頁
                 </button>
                 <h3 style="color: white; margin: 0; text-shadow: 0 0 10px rgba(244, 63, 94, 0.5);">📓 我的錯題本</h3>
+            </div>
+
+            <div class="mistake-filter-bar" role="tablist" aria-label="錯題篩選">
+                <button type="button" id="btn-mistake-tab-active" class="mistake-tab-btn active" onclick="setMistakeBankFilter('active')">🎯 待消滅錯題 (0)</button>
+                <button type="button" id="btn-mistake-tab-all" class="mistake-tab-btn" onclick="setMistakeBankFilter('all')">📜 全部歷史錯題 (0)</button>
             </div>
             
             <div class="mode-selection" style="margin-bottom: 20px;">
@@ -307,10 +313,10 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
-    <script src="data.js?v=20261128_5"></script>
-    <script src="data_courses.js?v=20261128_5"></script>
-    <script src="data/chunk_audio_map.js?v=20261128_5"></script>
-    <script src="ai_export_core.js?v=20261128_5"></script>
-    <script src="app.js?v=20261128_5"></script>
+    <script src="data.js?v=20261218_1"></script>
+    <script src="data_courses.js?v=20261218_1"></script>
+    <script src="data/chunk_audio_map.js?v=20261218_1"></script>
+    <script src="ai_export_core.js?v=20261218_1"></script>
+    <script src="app.js?v=20261218_1"></script>
 </body>
 </html>

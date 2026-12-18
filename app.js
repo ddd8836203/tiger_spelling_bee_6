@@ -11,7 +11,7 @@ const ANIME_VOICE_KEY = 'g6_spelling_anime_voice';
 const CLOUD_SYNC_URL_KEY = 'g6_spelling_firebase_db_url';
 const ACTIVE_SCOPE_KEY = 'g6_spelling_active_scope';
 const CUSTOM_UNITS_KEY = 'g6_spelling_custom_units';
-const WORD_DETAILS_VERSION = '20261128_5';
+const WORD_DETAILS_VERSION = '20261218_1';
 const DEFAULT_FIREBASE_DB_URL = 'https://math-review-6-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 const USERS = [
@@ -55,6 +55,7 @@ let quizCurrentIndex = 0;
 let quizMode = 'paper'; // 'typing' or 'paper' (預設紙筆)
 let isMistakeQuiz = false;
 let isHeatmapQuiz = false;
+let mistakeBankFilter = 'active'; // 'active' (待消滅錯題) | 'all' (全部歷史錯題)
 let studyFromHome = false;
 let selectedQuizLimit = 'all';
 let quizDrawerOpen = false;
@@ -318,11 +319,23 @@ function getScopeMetaInfo() {
     return { mainTitle: '🐝 Spelling Bee', subTitle: '特訓班' };
 }
 
+function isActiveMistake(stats) {
+    if (!stats) return false;
+    const err = Number(stats.incorrect) || 0;
+    const resolved = Number(stats.resolvedErrCount) || 0;
+    return err > resolved;
+}
+
 function getWordStats(wordObj, sbMap = userProgress, courseMap = userCourseProgress) {
-    if (!wordObj || !wordObj.word) return { correct: 0, incorrect: 0 };
+    if (!wordObj || !wordObj.word) return { correct: 0, incorrect: 0, resolvedErrCount: 0 };
     const k = toProgressKey(wordObj.word);
     const map = isCourseWord(wordObj) ? (courseMap || {}) : (sbMap || {});
-    return map[k] || map[wordObj.word.toLowerCase()] || { correct: 0, incorrect: 0 };
+    const found = map[k] || map[wordObj.word.toLowerCase()];
+    if (!found) return { correct: 0, incorrect: 0, resolvedErrCount: 0 };
+    const correct = Number(found.correct) || 0;
+    const incorrect = Number(found.incorrect) || 0;
+    const resolvedErrCount = Math.min(incorrect, Math.max(0, Number(found.resolvedErrCount) || 0));
+    return { correct, incorrect, resolvedErrCount };
 }
 
 function normalizeProgressMap(rawMap) {
@@ -333,18 +346,20 @@ function normalizeProgressMap(rawMap) {
         if (!k) continue;
         let nextStats = null;
         if (typeof rawMap[key] === 'boolean') {
-            nextStats = { correct: rawMap[key] ? 1 : 0, incorrect: 0 };
+            nextStats = { correct: rawMap[key] ? 1 : 0, incorrect: 0, resolvedErrCount: 0 };
         } else if (rawMap[key] && typeof rawMap[key] === 'object') {
-            nextStats = {
-                correct: Number(rawMap[key].correct) || 0,
-                incorrect: Number(rawMap[key].incorrect) || 0
-            };
+            const correct = Number(rawMap[key].correct) || 0;
+            const incorrect = Number(rawMap[key].incorrect) || 0;
+            const resolvedErrCount = Math.min(incorrect, Math.max(0, Number(rawMap[key].resolvedErrCount) || 0));
+            nextStats = { correct, incorrect, resolvedErrCount };
         }
         if (nextStats) {
-            const cur = clean[k] || { correct: 0, incorrect: 0 };
+            const cur = clean[k] || { correct: 0, incorrect: 0, resolvedErrCount: 0 };
+            const incorrect = Math.max(cur.incorrect, nextStats.incorrect);
             clean[k] = {
                 correct: Math.max(cur.correct, nextStats.correct),
-                incorrect: Math.max(cur.incorrect, nextStats.incorrect)
+                incorrect,
+                resolvedErrCount: Math.min(incorrect, Math.max(cur.resolvedErrCount, nextStats.resolvedErrCount))
             };
         }
     }
@@ -409,11 +424,14 @@ function mergeProgressMaps(localMap = {}, remoteMap = {}) {
     const merged = { ...normalizeProgressMap(localMap) };
     const rem = normalizeProgressMap(remoteMap);
     for (const [wordKey, rStats] of Object.entries(rem)) {
-        const lStats = merged[wordKey] || { correct: 0, incorrect: 0 };
-        merged[wordKey] = {
-            correct: Math.max(lStats.correct || 0, rStats.correct || 0),
-            incorrect: Math.max(lStats.incorrect || 0, rStats.incorrect || 0)
-        };
+        const lStats = merged[wordKey] || { correct: 0, incorrect: 0, resolvedErrCount: 0 };
+        const correct = Math.max(lStats.correct || 0, rStats.correct || 0);
+        const incorrect = Math.max(lStats.incorrect || 0, rStats.incorrect || 0);
+        const resolvedErrCount = Math.min(
+            incorrect,
+            Math.max(lStats.resolvedErrCount || 0, rStats.resolvedErrCount || 0)
+        );
+        merged[wordKey] = { correct, incorrect, resolvedErrCount };
     }
     return merged;
 }
@@ -427,14 +445,14 @@ function buildPayloadFromList(wordsList, prog) {
 
     wordsList.forEach(w => {
         const k = toProgressKey(w.word);
-        const st = prog[k] || { correct: 0, incorrect: 0 };
+        const st = prog[k] || { correct: 0, incorrect: 0, resolvedErrCount: 0 };
         if (st.correct > 0) {
             correctCounts[w.id] = st.correct;
             masteredIds.push(w.id);
         }
         if (st.incorrect > 0) {
             errorCounts[w.id] = st.incorrect;
-            if (st.incorrect > st.correct && !seenKeys.has(w.id)) {
+            if (isActiveMistake(st) && !seenKeys.has(w.id)) {
                 errorBook.push(w.id);
                 seenKeys.add(w.id);
             }
@@ -516,10 +534,13 @@ function mergeCountsIntoRemoteProgress(remoteProg, data, wordsList) {
             const c = Number((data.correctCounts || {})[w.id]) || 0;
             const ic = Number((data.errorCounts || {})[w.id]) || 0;
             if (c > 0 || ic > 0) {
-                const cur = next[key] || { correct: 0, incorrect: 0 };
+                const cur = next[key] || { correct: 0, incorrect: 0, resolvedErrCount: 0 };
+                const incorrect = Math.max(cur.incorrect || 0, ic);
+                const resolvedErrCount = Math.min(incorrect, Math.max(0, Number(cur.resolvedErrCount) || 0));
                 next[key] = {
                     correct: Math.max(cur.correct || 0, c),
-                    incorrect: Math.max(cur.incorrect || 0, ic)
+                    incorrect,
+                    resolvedErrCount
                 };
             }
         });
@@ -655,8 +676,10 @@ window.openAiExportModal = function() {
         const qId = String(w.id);
         const st = getWordStats(w);
         if ((Number(st.incorrect) || 0) > 0) {
-            errorBookIds.push(qId);
             errorCounts[qId] = Number(st.incorrect) || 0;
+            if (isActiveMistake(st)) {
+                errorBookIds.push(qId);
+            }
         }
     });
 
@@ -695,7 +718,7 @@ function getUserStatsSummary(uid) {
         const st = getWordStats(w, sbProg, courseProg);
         if (st) {
             if (st.correct > 0) mastered++;
-            if (st.incorrect > 0) errWords++;
+            if (isActiveMistake(st)) errWords++;
             totalAnswered += (st.correct || 0) + (st.incorrect || 0);
         }
     });
@@ -1130,10 +1153,10 @@ function openCustomScopeModal() {
     modal.style.display = 'flex';
 }
 
-function getWordHeatClass(okCnt, errCnt) {
+function getWordHeatClass(okCnt, errCnt, isActive = false) {
     if (okCnt === 0 && errCnt === 0) return 'heat-none';
     const netErr = errCnt - okCnt;
-    if (netErr <= 0) return 'heat-ok';
+    if (netErr <= 0) return isActive ? 'heat-warn-1' : 'heat-ok';
     if (netErr === 1) return 'heat-warn-1';
     if (netErr === 2) return 'heat-warn-2';
     if (netErr === 3) return 'heat-warn-3';
@@ -1221,11 +1244,12 @@ function renderHomeHeatmap() {
         const okCnt = st.correct || 0;
         const errCnt = st.incorrect || 0;
         const netErr = errCnt - okCnt;
-        const heatCls = getWordHeatClass(okCnt, errCnt);
+        const activeErr = isActiveMistake(st);
+        const heatCls = getWordHeatClass(okCnt, errCnt, activeErr);
         const numDisplay = w.displayNum || w.id;
 
         return `
-            <button type="button" class="drawer-q-btn ${heatCls}" onclick="startHeatmapWordQuiz(${w.id})" title="#${numDisplay} ${w.word} (${w.meaning})｜答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (錯−對 = ${netErr})">
+            <button type="button" class="drawer-q-btn ${heatCls}" onclick="startHeatmapWordQuiz(${w.id})" title="#${numDisplay} ${w.word} (${w.meaning})｜答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (錯−對 = ${netErr})${activeErr ? '｜🔥 待消滅錯題' : ''}">
                 ${okCnt > 0 ? `<span class="q-badge-ok">${okCnt}</span>` : ''}
                 ${errCnt > 0 ? `<span class="q-badge-bad">${errCnt}</span>` : ''}
                 <span class="q-num-center">${numDisplay}</span>
@@ -1330,9 +1354,11 @@ function getMasteredCountForLevel(levelIdx, activeLvls = getActiveLevels()) {
 function updateOverallProgress() {
     const activeWords = getActiveWordsFlat();
     let totalMastered = 0;
+    let activeMistakeCount = 0;
     activeWords.forEach(w => {
         let stats = getWordStats(w);
         if (stats && stats.correct > 0) totalMastered++;
+        if (isActiveMistake(stats)) activeMistakeCount++;
     });
 
     let totalWords = activeWords.length;
@@ -1342,6 +1368,16 @@ function updateOverallProgress() {
     const txt = document.getElementById('progress-text');
     if (bar) bar.style.width = pct + '%';
     if (txt) txt.innerText = `已掌握 ${totalMastered} / ${totalWords} 單字`;
+
+    const badge = document.getElementById('home-mistake-badge');
+    if (badge) {
+        if (activeMistakeCount > 0) {
+            badge.innerText = String(activeMistakeCount);
+            badge.style.display = 'inline-flex';
+        } else {
+            badge.style.display = 'none';
+        }
+    }
 }
 
 function showLevel(index) {
@@ -1789,7 +1825,7 @@ function onBlendButtonClick(wordText, btnElement) {
     soundItOutBlending(wordObj, container);
 }
 
-function generateStudyCardHTML(word) {
+function generateStudyCardHTML(word, opts = {}) {
     if (!word) return '';
     const stats = getWordStats(word);
 
@@ -1846,6 +1882,19 @@ function generateStudyCardHTML(word) {
             <button type="button" class="detail-tag-btn tag-example" onclick="openWordDetailModal('${safeWordAttr}', 'example', event)">💬 例句點讀</button>
         </div>
     ` : '';
+    const showMistakeActions = Boolean(opts && opts.showMistakeActions);
+    const activeErr = isActiveMistake(stats);
+    const mistakeActionHtml = showMistakeActions ? (activeErr
+        ? `<span class="mistake-status-pill is-active">🔥 待消滅</span><button type="button" class="btn-resolve-mistake" onclick="resolveMistakeById(${word.id}, event)" title="標記此單字已克服並移出待消滅錯題本">✅ 已克服</button>`
+        : `<span class="mistake-status-pill is-resolved">✅ 已克服</span>`) : '';
+    const statsBlockHtml = `
+                <div class="word-stats">
+                    <span class="stat-correct">✔️ 答對: ${stats.correct} 次</span>
+                    <span class="stat-incorrect">❌ 答錯: ${stats.incorrect} 次</span>
+                </div>`;
+    const statsSectionHtml = mistakeActionHtml
+        ? `<div class="word-stats-row">${statsBlockHtml}${mistakeActionHtml}</div>`
+        : statsBlockHtml;
 
     return `
     <div class="study-card" data-word="${word.word}">
@@ -1865,10 +1914,7 @@ function generateStudyCardHTML(word) {
                         🔗 拼讀
                     </button>
                 </div>
-                <div class="word-stats">
-                    <span class="stat-correct">✔️ 答對: ${stats.correct} 次</span>
-                    <span class="stat-incorrect">❌ 答錯: ${stats.incorrect} 次</span>
-                </div>
+                ${statsSectionHtml}
             </div>
             <button class="study-audio-btn" onclick="speakWord('${word.word}')" title="朗讀整字">🔊</button>
         </div>
@@ -2201,48 +2247,116 @@ function goBackFromStudy() {
 }
 
 // ================= MISTAKE BANK =================
+function findWordByIdGlobal(wordId) {
+    const targetId = String(wordId);
+    const all = [...getAllSpellingBeeWordsFlat(), ...getAllCourseWordsFlat()];
+    return all.find(w => String(w.id) === targetId) || null;
+}
+
+function setMistakeBankFilter(mode) {
+    mistakeBankFilter = mode === 'all' ? 'all' : 'active';
+    openMistakeBank();
+}
+
+function resolveMistakeById(wordId, ev) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    const wordObj = findWordByIdGlobal(wordId);
+    if (!wordObj) return false;
+
+    const k = toProgressKey(wordObj.word);
+    const targetMap = isCourseWord(wordObj) ? userCourseProgress : userProgress;
+    const entry = targetMap[k];
+    if (!entry) return false;
+
+    const err = Number(entry.incorrect) || 0;
+    const resolved = Number(entry.resolvedErrCount) || 0;
+    if (err <= resolved) return false;
+
+    entry.resolvedErrCount = err;
+    saveProgress();
+
+    const activeScreen = (typeof document !== 'undefined' && document.querySelector)
+        ? document.querySelector('.screen.active')
+        : null;
+    if (activeScreen && activeScreen.id === 'mistake-screen') {
+        openMistakeBank();
+    }
+    showToast(`✅ 已將「${wordObj.word}」標記為已克服並移出錯題本！`);
+    return true;
+}
+
 function openMistakeBank() {
     ensureActiveScopeDetailsLoaded();
     const activeWords = getActiveWordsFlat();
-    let allMistakes = activeWords.filter(w => {
-        const stats = getWordStats(w);
-        return stats && stats.incorrect > 0;
-    });
+    const activeMistakes = activeWords.filter(w => isActiveMistake(getWordStats(w)));
+    const historicalMistakes = activeWords.filter(w => (getWordStats(w).incorrect || 0) > 0);
 
-    allMistakes.sort((a, b) => {
-        const statsA = getWordStats(a);
-        const statsB = getWordStats(b);
-        return statsB.incorrect - statsA.incorrect;
-    });
-
-    const list = document.getElementById('mistake-list');
-    if (allMistakes.length === 0) {
-        list.innerHTML = `<p style="text-align:center; color: white; font-size: calc(20px * var(--font-scale)); margin-top: 50px;">太棒了！目前此詞庫範圍沒有錯題紀錄喔！🎉</p>`;
-    } else {
-        list.innerHTML = allMistakes.map(w => generateStudyCardHTML(w)).join('');
+    const tabActive = typeof document !== 'undefined' ? document.getElementById('btn-mistake-tab-active') : null;
+    const tabAll = typeof document !== 'undefined' ? document.getElementById('btn-mistake-tab-all') : null;
+    if (tabActive) {
+        tabActive.innerText = `🎯 待消滅錯題 (${activeMistakes.length})`;
+        tabActive.classList.toggle('active', mistakeBankFilter === 'active');
     }
-    
-    showScreen('mistake-screen');
+    if (tabAll) {
+        tabAll.innerText = `📜 全部歷史錯題 (${historicalMistakes.length})`;
+        tabAll.classList.toggle('active', mistakeBankFilter === 'all');
+    }
+
+    const shown = [...(mistakeBankFilter === 'all' ? historicalMistakes : activeMistakes)];
+    shown.sort((a, b) => {
+        const stA = getWordStats(a);
+        const stB = getWordStats(b);
+        const activeA = isActiveMistake(stA) ? 1 : 0;
+        const activeB = isActiveMistake(stB) ? 1 : 0;
+        if (activeB !== activeA) return activeB - activeA;
+        const remA = (stA.incorrect || 0) - (stA.resolvedErrCount || 0);
+        const remB = (stB.incorrect || 0) - (stB.resolvedErrCount || 0);
+        if (remB !== remA) return remB - remA;
+        if ((stB.incorrect || 0) !== (stA.incorrect || 0)) return (stB.incorrect || 0) - (stA.incorrect || 0);
+        return (a.displayNum || a.id) - (b.displayNum || b.id);
+    });
+
+    const list = typeof document !== 'undefined' ? document.getElementById('mistake-list') : null;
+    if (list) {
+        if (shown.length === 0) {
+            const emptyMsg = (mistakeBankFilter === 'active' && historicalMistakes.length > 0)
+                ? '🎉 太棒了！待消滅錯題已全部清零！（可切換上方「📜 全部歷史錯題」回顧過去曾錯過的單字）'
+                : '太棒了！目前此詞庫範圍沒有錯題紀錄喔！🎉';
+            list.innerHTML = `<p style="text-align:center; color: white; font-size: calc(20px * var(--font-scale)); margin-top: 50px;">${emptyMsg}</p>`;
+        } else {
+            list.innerHTML = shown.map(w => generateStudyCardHTML(w, { showMistakeActions: true })).join('');
+        }
+    }
+
+    if (typeof document !== 'undefined' && document.getElementById('mistake-screen')) {
+        showScreen('mistake-screen');
+    }
 }
 
 function startMistakeQuiz(mode) {
     const activeWords = getActiveWordsFlat();
-    let allMistakes = activeWords.filter(w => {
+    const targetMistakes = activeWords.filter(w => {
         const stats = getWordStats(w);
-        return stats && stats.incorrect > 0;
+        return mistakeBankFilter === 'all'
+            ? (stats && stats.incorrect > 0)
+            : isActiveMistake(stats);
     });
 
-    if (allMistakes.length === 0) {
-        alert('目前此範圍沒有錯題可以測驗喔！');
+    if (targetMistakes.length === 0) {
+        const msg = mistakeBankFilter === 'active'
+            ? '目前沒有待消滅的錯題喔！可切換「📜 全部歷史錯題」再複習舊錯題。'
+            : '目前此範圍沒有錯題可以測驗喔！';
+        if (typeof alert === 'function') alert(msg);
+        else showToast(msg);
         return;
     }
-    
+
     isMistakeQuiz = true;
     isHeatmapQuiz = false;
     quizMode = mode;
-    quizWords = allMistakes.sort(() => Math.random() - 0.5);
+    quizWords = targetMistakes.sort(() => Math.random() - 0.5);
     quizCurrentIndex = 0;
-    
+
     setupQuizUI();
 }
 
@@ -2359,12 +2473,13 @@ function renderQuizDrawerGrid() {
         const okCnt = st.correct || 0;
         const errCnt = st.incorrect || 0;
         const netErr = errCnt - okCnt;
-        const heatCls = getWordHeatClass(okCnt, errCnt);
+        const activeErr = isActiveMistake(st);
+        const heatCls = getWordHeatClass(okCnt, errCnt, activeErr);
         const curCls = i === quizCurrentIndex ? 'current' : '';
         const numDisplay = w.displayNum || (i + 1);
 
         return `
-            <button type="button" class="drawer-q-btn ${heatCls} ${curCls}" onclick="jumpToQuizWord(${i})" title="#${numDisplay} ${w.word} (${w.meaning})｜答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (錯−對 = ${netErr})">
+            <button type="button" class="drawer-q-btn ${heatCls} ${curCls}" onclick="jumpToQuizWord(${i})" title="#${numDisplay} ${w.word} (${w.meaning})｜答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (錯−對 = ${netErr})${activeErr ? '｜🔥 待消滅錯題' : ''}">
                 ${okCnt > 0 ? `<span class="q-badge-ok">${okCnt}</span>` : ''}
                 ${errCnt > 0 ? `<span class="q-badge-bad">${errCnt}</span>` : ''}
                 <span class="q-num-center">${numDisplay}</span>
@@ -2460,9 +2575,17 @@ function handleQuizKey(e) { if (e.key === 'Enter') checkQuizTyping(); }
 function recordAnswer(wordObj, isCorrect, userInput = '') {
     const k = toProgressKey(wordObj.word);
     const targetMap = isCourseWord(wordObj) ? userCourseProgress : userProgress;
-    if (!targetMap[k]) targetMap[k] = { correct: 0, incorrect: 0 };
+    if (!targetMap[k]) targetMap[k] = { correct: 0, incorrect: 0, resolvedErrCount: 0 };
+    if (typeof targetMap[k].resolvedErrCount !== 'number') {
+        targetMap[k].resolvedErrCount = Number(targetMap[k].resolvedErrCount) || 0;
+    }
+    let justResolved = false;
     if (isCorrect) {
         targetMap[k].correct++;
+        if (targetMap[k].incorrect > targetMap[k].resolvedErrCount) {
+            targetMap[k].resolvedErrCount = targetMap[k].incorrect;
+            justResolved = true;
+        }
     } else {
         targetMap[k].incorrect++;
     }
@@ -2470,6 +2593,10 @@ function recordAnswer(wordObj, isCorrect, userInput = '') {
     saveProgress();
     updateQuizNavStatus();
     pushSlimLogToCloud(wordObj, isCorrect, quizMode, userInput, durationSec);
+    if (justResolved) {
+        showToast(`🎉 消滅錯題！「${wordObj.word}」已移出待消滅錯題本！`);
+    }
+    return { justResolved };
 }
 
 function normalizeTypingAnswer(str) {
@@ -2890,6 +3017,28 @@ if (typeof module !== 'undefined' && module.exports) {
         getWordDetail,
         renderWordDetailModalContent,
         highlightWordInSentence,
+        isActiveMistake,
+        getWordHeatClass,
+        getWordStats,
+        normalizeProgressMap,
+        mergeProgressMaps,
+        mergeCountsIntoRemoteProgress,
+        buildPayloadFromList,
+        recordAnswer,
+        resolveMistakeById,
+        setMistakeBankFilter,
+        setProgressForTest: (sbProg, courseProg) => {
+            userProgress = normalizeProgressMap(sbProg || {});
+            userCourseProgress = normalizeProgressMap(courseProg || {});
+        },
+        getProgressForTest: () => ({ sb: userProgress, courses: userCourseProgress }),
+        setCloudDbUrlForTest: (url) => {
+            cloudDbUrl = url;
+            if (cloudTimer) {
+                clearTimeout(cloudTimer);
+                cloudTimer = null;
+            }
+        },
         setActiveScopeForTest: (scope, customIds) => {
             activeScope = scope || 'spelling_bee';
             if (Array.isArray(customIds)) customUnitIds = customIds;
