@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Spelling Bee 終極特訓</title>
-    <link rel="stylesheet" href="style.css?v=20261218_1">
+    <link rel="stylesheet" href="style.css?v=20261220_1">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -94,7 +94,7 @@
                     <div class="sort-btn-group" role="group" aria-label="題號表排序方式">
                         <button type="button" class="hm-tool-btn active" data-hm-sort="id" onclick="setHeatmapSort('id')">🔢 題號順序</button>
                         <button type="button" class="hm-tool-btn" data-hm-sort="net" onclick="setHeatmapSort('net')">⚖️ 錯−對排序</button>
-                        <button type="button" class="hm-tool-btn" data-hm-sort="err" onclick="setHeatmapSort('err')">🔥 僅看答錯數</button>
+                        <button type="button" class="hm-tool-btn" data-hm-sort="err" onclick="setHeatmapSort('err')">🔥 答錯數排序</button>
                     </div>
                     <button type="button" class="hm-tool-btn peek-btn" id="btn-home-peek-word" onclick="togglePeekWords()">
                         👀 偷看單字
@@ -227,7 +227,7 @@
                     <div class="sort-btn-group" role="group" aria-label="測驗題號表排序方式">
                         <button type="button" class="hm-tool-btn active" data-hm-sort="id" onclick="setHeatmapSort('id', true)">🔢 題號順序</button>
                         <button type="button" class="hm-tool-btn" data-hm-sort="net" onclick="setHeatmapSort('net', true)">⚖️ 錯−對排序</button>
-                        <button type="button" class="hm-tool-btn" data-hm-sort="err" onclick="setHeatmapSort('err', true)">🔥 僅看答錯數</button>
+                        <button type="button" class="hm-tool-btn" data-hm-sort="err" onclick="setHeatmapSort('err', true)">🔥 答錯數排序</button>
                     </div>
                     <button type="button" class="hm-tool-btn peek-btn" id="btn-quiz-peek-word" onclick="togglePeekWords()">
                         👀 偷看單字
@@ -317,6 +317,7 @@
     <script src="data_courses.js?v=20261218_1"></script>
     <script src="data/chunk_audio_map.js?v=20261218_1"></script>
     <script src="ai_export_core.js?v=20261218_1"></script>
-    <script src="app.js?v=20261218_1"></script>
+    <script src="board_sort_core.js?v=20261220_1"></script>
+    <script src="app.js?v=20261220_1"></script>
 </body>
 </html>

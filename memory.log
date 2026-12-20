@@ -1,17 +1,18 @@
 # 國小六年級 Spelling Bee 終極特訓系統 — 專案執行歷程完整記憶檔 (memory.log)
 建立日期：2026-11-01
-最新更新：2026-12-18 (實作錯題本可消滅機制：答對 1 次自動消滅 ＋ 手動「✅ 已克服」＋ 再錯即時復活 `?v=20261218_1`)
+最新更新：2026-12-20 (`BoardSortCore v1.0.0` 熱力題盤三態排序＋佇列連動上線 `?v=20261220_1`)
 紀錄對象：使用者與 AI Agent 協作全紀錄
 檔案用途：提供日後 AI 重新載入時快速還原上下文、決策背景、已產出檔案與操作細節。
 
 ================================================================================
 ⚡ 0. 當下狀態快照 (TL;DR Current Snapshot)
 ================================================================================
-- **最後更新**：2026-12-18
-- 當前系統狀態：Phase 1 ~ Phase 5、Phase A ~ Phase D、統一 AI 匯出升級、多詞庫混考切換、全站 281 詞深度詳解系統與 **錯題本可消滅機制（`resolvedErrCount` CRDT 追蹤 ＋ 答對 1 次自動消滅 ＋ 手動「✅ 已克服」＋ 再錯即時復活 `?v=20261218_1`）** 完工，保留既有 `/g6_spelling_users` 與 `rex` 正式帳號 1~100 題紀錄零污染
+- **最後更新**：2026-12-20
+- 當前系統狀態：Phase 1 ~ Phase 5、Phase A ~ Phase D、統一 AI 匯出升級、多詞庫混考切換、全站 281 詞深度詳解系統、錯題本可消滅機制，以及 **`BoardSortCore v1.0.0` 熱力題盤三態排序＋佇列連動（`?v=20261220_1`）** 完工上線，保留既有 `/g6_spelling_users` 與 `rex` 正式帳號 1~100 題紀錄零污染
 - 本地測試伺服器：http://localhost:8086 / http://192.168.0.156:8086
 - 線上正式站點：https://ddd8836203.github.io/tiger_spelling_bee_6/
-- 當前代碼版本：Commit 6ed0cda + 錯題本可消滅機制 (`?v=20261218_1`)
+- 當前代碼版本：Commit 6ed0cda + 錯題本可消滅機制 + `BoardSortCore v1.0.0` (`?v=20261220_1`)
+- 嚴禁回退項：維持 `board_sort_core.js` 與 Master `/Users/shun/AI/shared_board_sort/board_sort_core.js`（`BoardSortCore v1.0.0`，SHA-256 `db16bff9b9c5`）一致；嚴禁使用 `backdrop-filter`；`@media print` 強制隱藏排序列；維持 `g6_spelling_board_sort` localStorage 記憶與 `/g6_spelling_users`・`rex` 紀錄零污染。
 - 下一步待辦 (Next Actions)：確認本機瀏覽體驗後可推送 GitHub；持續追蹤學員作答熱力與錯題消滅數據。
 
 ================================================================================
@@ -35,6 +36,7 @@
 - [#MEM-16] 階段十六 (2026-11-28)：實作單字深度詳解系統（主卡 3 小標籤 ＋ 分頁彈窗 ＋ Lazy Load）並完成 Discover 3 Unit 17（20 詞）示範詞庫，通過 `verify_word_details.js` 與全套 7 支腳本 100% 驗證。
 - [#MEM-17] 階段十七 (2026-11-28)：將字根／片語拆解列移至單字卡表層，並派發 5 平行 Flash 子代理補齊剩餘課本 161 詞與 Spelling Bee 100 詞詳解（全站 281 詞 100% 覆蓋，`?v=20261128_5`）。
 - [#MEM-18] 階段十八 (2026-12-18)：實作錯題本可消滅機制（`resolvedErrCount` CRDT 追蹤、答對 1 次自動消滅、單卡「✅ 已克服」按鈕、再錯即時復活、熱力表黃色提醒與「待消滅／歷史」雙頁籤，`?v=20261218_1`），通過全套 8 支腳本 100% 驗證。
+- [#MEM-19] 階段十九 (2026-12-20)：導入 `BoardSortCore v1.0.0`（key: `g6_spelling_board_sort`），完成標竿對齊、localStorage 記憶、文案改「答錯數排序」與 `verify_mistake_resolve.js` Test 8 更新 7 資產（`?v=20261220_1`）。
 
 ================================================================================
 📖 二、單一真實來源細節 (Single-Source Detailed Specifications)
@@ -229,3 +231,13 @@
   - 錯題本新增 `🎯 待消滅錯題` / `📜 全部歷史錯題` 雙頁籤切換與單卡「✅ 已克服」按鈕（`resolveMistakeById()`），首頁「📓 進入錯題本」按鈕新增待消滅數量黃色徽章（`#home-mistake-badge`）。
   - 首頁／測驗抽屜熱力表 `getWordHeatClass(okCnt, errCnt, isActive)` 若為尚未消滅錯題且 `錯−對 <= 0` 時，顯示淺黃提醒 `heat-warn-1` 而非綠色 `heat-ok`。
 - **自動化驗收**：新增 `verify_mistake_resolve.js`（8 大測試情境），與既有 `verify_phase_a~d.js`、`verify_courses.js`、`verify_word_details.js`、`verify_logs_upgrade.js` 全套 8 支腳本 100% PASS，資源版號更新至 `?v=20261218_1`（未執行 git commit / push）。
+
+---
+
+### [#MEM-19] 階段十九 (2026-12-20)：`BoardSortCore v1.0.0` 熱力題盤三態排序＋佇列連動上線 (`?v=20261220_1`)
+- **共用核心導入與標竿對齊**：接入 Master `/Users/shun/AI/shared_board_sort/board_sort_core.js`（`BoardSortCore v1.0.0`，SHA-256 `db16bff9b9c5`），將熱力題盤三態排序（`id` / `net` / `err`）與測驗佇列連動邏輯對齊共用標竿核心。
+- **記憶鍵、文案與測試更新**：
+  - 使用專屬儲存鍵 `g6_spelling_board_sort` 持久化 `localStorage` 排序模式選擇。
+  - 第三態按鈕文案統一調整為「🔥 答錯數排序」（對應 `BoardSortCore` 預設標籤）。
+  - 同步更新 `verify_mistake_resolve.js` Test 8（涵蓋 7 項靜態資產防快取版本檢查），資源版號全面推進至 `?v=20261220_1`。
+- **嚴禁回退保護**：嚴禁導入 `backdrop-filter`、`@media print` 強制隱藏排序列（`.bsc-sort-bar`）、絕不突變原始詞庫物件並維持 `_origNo` 淺拷貝排序及既有 `/g6_spelling_users`・`rex` 紀錄零污染。

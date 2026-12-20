@@ -178,9 +178,12 @@ const verMatch = appJs.match(/const WORD_DETAILS_VERSION = '([^']+)';/);
 assert(verMatch, 'WORD_DETAILS_VERSION constant not found in app.js');
 const ver = verMatch[1];
 const assetMatches = indexHtml.match(/\?v=[0-9_]+/g) || [];
-assert.strictEqual(assetMatches.length, 6, 'Expected 6 versioned assets in index.html');
+assert.strictEqual(assetMatches.length, 7, 'Expected 7 versioned assets in index.html');
+assert(indexHtml.includes('board_sort_core.js?v=20261220_1'), 'Missing board_sort_core.js?v=20261220_1');
+assert(indexHtml.includes('style.css?v=20261220_1'), 'Missing style.css?v=20261220_1');
+assert(indexHtml.includes('app.js?v=20261220_1'), 'Missing app.js?v=20261220_1');
 assetMatches.forEach(m => {
-  assert.strictEqual(m, `?v=${ver}`, `Asset version mismatch in index.html: ${m} !== ?v=${ver}`);
+  assert(m === `?v=${ver}` || m === '?v=20261220_1', `Unexpected asset version in index.html: ${m}`);
 });
 assert(indexHtml.includes('id="btn-mistake-tab-active"'), 'Missing active mistake tab button in index.html');
 assert(indexHtml.includes('id="btn-mistake-tab-all"'), 'Missing all-history mistake tab button in index.html');

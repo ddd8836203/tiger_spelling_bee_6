@@ -3,8 +3,8 @@
 ⚡ 0. 當下狀態快照 (TL;DR Current Snapshot)
 --------------------------------------------------------------------------------
 - 建立日期：2026-11-01
-- 最後更新：2026-12-18
-- 當前狀態：Phase A~D 雙軌語音架構、統一 AI 匯出、多詞庫混考切換、全站 281 詞深度詳解系統與 **錯題本可消滅機制（`resolvedErrCount` CRDT 追蹤 ＋ 答對 1 次自動消滅 ＋ 手動「✅ 已克服」＋ 再錯即時復活，?v=20261218_1）** 完工，日誌維持三段式漸進揭露架構
+- 最後更新：2026-12-20
+- 當前狀態：Phase A~D 雙軌語音架構、統一 AI 匯出、多詞庫混考切換、全站 281 詞深度詳解系統、錯題本可消滅機制與 **`BoardSortCore v1.0.0` 熱力題盤三態排序＋佇列連動 (`?v=20261220_1`)** 完工，日誌維持三段式漸進揭露架構
 - 適用對象：使用者（Rex 國小六年級）、維護 AI Agent、英語教學人員
 - 線上網址：https://ddd8836203.github.io/tiger_spelling_bee_6/
 - 本地測試：http://localhost:8086 / http://192.168.0.156:8086
@@ -33,6 +33,7 @@
 - [#MOD-4] 五大核心模組與互動邏輯細節：常駐頂部控制列、首頁/抽屜熱力網格、測驗頂部導覽列、三段式語音佇列與 4 人帳號沙盒。
 - [#SYNC-5] 跨設備同步與雲端讀寫分離架構：Firebase math-review-6 拓撲、Math.max 防回滾合併及 migrateLegacyDataToRex 遷移機制。
 - [#SPEC-AI-EXPORT] 統一「匯出給 AI（Gemini Canvas 4D 互動網頁）」與做法 B+ `*_logs` 時間紀錄規格：透過共用核心 `ai_export_core.js` 支援時間區間篩選、逐題勾選、自動分卷/整份切換與雲端 `$key` 按需拉取。
+- [#SPEC-BOARD-SORT] 熱力題盤三態排序＋佇列連動規格 (`BoardSortCore v1.0.0`)：採 `g6_spelling_board_sort` 記憶模式、統一「答錯數排序」文案、`_origNo` 不變性保護與零 `backdrop-filter`／`@media print` 隱藏紅線。
 
 ================================================================================
 📖 二、單一真實來源細節 (Single-Source Detailed Specifications)
@@ -229,3 +230,16 @@
   - `isPhrase` + `structure { parts, origin, explanation }`：單字採真實字源與構詞拆解；片語採空間方向／生活概念／專有名詞邏輯。
   - `homophone { sound, association }`、`scenario`、`logicLinks[]`、`confusables[]`（含 `word`, `ipa`, `meaning`, `diff` 與雙聲 `speakDetailText` 發音鈕）、`finalFormula`、`example { en, zh }`（目標字 `<mark class="detail-ex-hl">` 高亮 + 0.85x / 0.55x 朗讀）。
 - **目前收錄範圍**：全站 100% 覆蓋（Spelling Bee 100 詞 ＋ Discover 3 & Reading with Writing 6 共 181 不重複詞，合計 281 筆詳解）。
+
+---
+
+### [#SPEC-BOARD-SORT] 熱力題盤三態排序＋佇列連動規格 (`BoardSortCore v1.0.0`)
+- **共用核心與版號**：接入 `BoardSortCore v1.0.0`（Master：`/Users/shun/AI/shared_board_sort/board_sort_core.js`，SHA-256 `db16bff9b9c5`），前端資源防快取版本更新至 `?v=20261220_1`（同步更新 `verify_mistake_resolve.js` Test 8 共 7 項資產斷言）。
+- **Storage Key 與標竿對齊**：`localStorage` 持久化鍵為 `g6_spelling_board_sort`，載入時還原上次排序模式；第三態文案對齊共用核心改為「🔥 答錯數排序」。
+- **三態排序規則與 `_origNo`**：
+  - `attachOrigNo()` 淺拷貝詞庫題池並掛載 `_origNo`（原題序），確保不突變受保護原始詞庫物件。
+  - `id`（🔢 題號順序）：依 `_origNo` 升冪排列。
+  - `net`（⚖️ 錯−對排序）：依 `net = err - ok` 降冪 ➔ `err` 降冪 ➔ `slow` 降冪 ➔ `_origNo` 升冪。
+  - `err`（🔥 答錯數排序）：依 `err` 降冪 ➔ `slow` 降冪 ➔ `ok` 升冪 ➔ `_origNo` 升冪。
+  - 切換排序時透過 `reorderAndTrack()` 連動更新測驗佇列並追蹤當前題目新索引，防止跳號迷路。
+- **紅線保護**：嚴禁使用 `backdrop-filter` 確保 iPadOS 120Hz 零掉幀；`@media print` 強制隱藏排序列（`.bsc-sort-bar`）。

@@ -59,7 +59,10 @@ let mistakeBankFilter = 'active'; // 'active' (待消滅錯題) | 'all' (全部�
 let studyFromHome = false;
 let selectedQuizLimit = 'all';
 let quizDrawerOpen = false;
-let heatmapSortMode = 'id'; // 'id' (題號順序) | 'net' (錯-對排序) | 'err' (僅看答錯數)
+const BOARD_SORT_STORAGE_KEY = 'g6_spelling_board_sort';
+let heatmapSortMode = (typeof window !== 'undefined' && window.BoardSortCore && typeof window.BoardSortCore.loadMode === 'function')
+    ? window.BoardSortCore.loadMode('g6_spelling_board_sort', 'id')
+    : 'id'; // 'id' (題號順序) | 'net' (錯-對排序) | 'err' (答錯數排序)
 let peekWordsEnabled = false;
 let quizQuestionStartTime = Date.now();
 let userProgress = {};
@@ -1163,7 +1166,28 @@ function getWordHeatClass(okCnt, errCnt, isActive = false) {
     return 'heat-bad-heavy';
 }
 
+function syncHeatmapSortButtonsUI(mode = heatmapSortMode) {
+    document.querySelectorAll('[data-hm-sort]').forEach(btn => {
+        const isAct = btn.getAttribute('data-hm-sort') === mode;
+        btn.classList.toggle('active', isAct);
+        if (typeof btn.setAttribute === 'function') {
+            btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        }
+    });
+}
+
 function sortWordList(rawList, sortMode = heatmapSortMode) {
+    if (!Array.isArray(rawList)) return [];
+    if (typeof window !== 'undefined' && window.BoardSortCore && typeof window.BoardSortCore.sortItems === 'function') {
+        return window.BoardSortCore.sortItems(rawList, sortMode, {
+            getStats: (w) => {
+                const st = getWordStats(w);
+                return { ok: st.correct || 0, err: st.incorrect || 0, slow: 0 };
+            },
+            getOrigNo: (w, i) => (w.displayNum || w.id || (i + 1))
+        });
+    }
+
     const list = [...rawList];
     if (sortMode === 'net') {
         // 依 (答錯 - 答對) 由大到小排，同分時答錯次數多者優先，再同分依題號
@@ -1177,7 +1201,7 @@ function sortWordList(rawList, sortMode = heatmapSortMode) {
             return (a.displayNum || a.id) - (b.displayNum || b.id);
         });
     } else if (sortMode === 'err') {
-        // 僅看答錯數量由大到小排，同分時答對少者優先，再同分依題號
+        // 依答錯數量由大到小排，同分時答對少者優先，再同分依題號
         list.sort((a, b) => {
             const stA = getWordStats(a);
             const stB = getWordStats(b);
@@ -1197,22 +1221,43 @@ function getSortedAllWords(sortMode = heatmapSortMode) {
 }
 
 function setHeatmapSort(mode, fromQuizDrawer = false) {
-    heatmapSortMode = mode;
-    document.querySelectorAll('[data-hm-sort]').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-hm-sort') === mode);
-    });
+    const core = (typeof window !== 'undefined' && window.BoardSortCore) ? window.BoardSortCore : null;
+    const normalized = (core && typeof core.normalizeMode === 'function')
+        ? core.normalizeMode(mode, 'id')
+        : (['id', 'net', 'err'].includes(mode) ? mode : 'id');
+
+    heatmapSortMode = (core && typeof core.saveMode === 'function')
+        ? window.BoardSortCore.saveMode(BOARD_SORT_STORAGE_KEY, normalized)
+        : normalized;
+
+    syncHeatmapSortButtonsUI(heatmapSortMode);
     renderHomeHeatmap();
 
     if (fromQuizDrawer && quizWords.length > 0) {
         const curWordId = quizWords[quizCurrentIndex] ? quizWords[quizCurrentIndex].id : null;
-        quizWords = sortWordList(quizWords, mode);
-        if (curWordId !== null) {
-            const newIdx = quizWords.findIndex(w => w.id === curWordId);
-            if (newIdx !== -1) quizCurrentIndex = newIdx;
+        if (core && typeof core.reorderAndTrack === 'function') {
+            const tracked = window.BoardSortCore.reorderAndTrack(quizWords, heatmapSortMode, curWordId, {
+                getStats: (w) => {
+                    const st = getWordStats(w);
+                    return { ok: st.correct || 0, err: st.incorrect || 0, slow: 0 };
+                },
+                getOrigNo: (w, i) => (w.displayNum || w.id || (i + 1)),
+                getId: (w) => w.id
+            });
+            quizWords = tracked.list;
+            if (curWordId !== null && curWordId !== undefined) {
+                quizCurrentIndex = tracked.newIndex;
+            }
+        } else {
+            quizWords = sortWordList(quizWords, heatmapSortMode);
+            if (curWordId !== null && curWordId !== undefined) {
+                const newIdx = quizWords.findIndex(w => w.id === curWordId);
+                if (newIdx !== -1) quizCurrentIndex = newIdx;
+            }
         }
         updateQuizNavStatus();
         renderQuizDrawerGrid();
-        showToast(mode === 'net' ? '⚖️ 已依「錯−對」重新排序測驗清單' : mode === 'err' ? '🔥 已依「總答錯數」重新排序測驗清單' : '🔢 已依「題號順序」重新排序測驗清單');
+        showToast(heatmapSortMode === 'net' ? '⚖️ 已依「錯−對」重新排序測驗清單' : heatmapSortMode === 'err' ? '🔥 已依「答錯數排序」重新排序測驗清單' : '🔢 已依「題號順序」重新排序測驗清單');
     }
 }
 
@@ -1283,6 +1328,7 @@ function init() {
     userCourseProgress = loadUserCourseProgress(currentUser);
     updateTopbarUserUI();
     updateAnimeVoiceButtonsUI();
+    syncHeatmapSortButtonsUI(heatmapSortMode);
     renderScopeSelector();
     updateHomeScopeHeader();
     renderUserSwitcherBar();
