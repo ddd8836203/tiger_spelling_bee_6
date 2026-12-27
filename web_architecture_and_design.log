@@ -243,3 +243,11 @@
   - `err`（🔥 答錯數排序）：依 `err` 降冪 ➔ `slow` 降冪 ➔ `ok` 升冪 ➔ `_origNo` 升冪。
   - 切換排序時透過 `reorderAndTrack()` 連動更新測驗佇列並追蹤當前題目新索引，防止跳號迷路。
 - **紅線保護**：嚴禁使用 `backdrop-filter` 確保 iPadOS 120Hz 零掉幀；`@media print` 強制隱藏排序列（`.bsc-sort-bar`）。
+
+- [#SPEC-MISTAKE-SYNC] `MistakeSyncCore v1.0.0` 逐題版本化墓碑 CRDT 與四重防污染守衛（2026-12-27，SHA-256 `8a9ddd092a3f`，`?v=20261227_1`）。
+
+### [#SPEC-MISTAKE-SYNC] `MistakeSyncCore v1.0.0` 錯題雲端同步與防污染規格 (2026-12-27)
+- **共用核心**：`mistake_sync_core.js`（Master: `/Users/shun/AI/shared_mistake_sync/mistake_sync_core.js`，SHA-256 `8a9ddd092a3f`，版號 `?v=20261227_1`）。
+- **演算法**：逐題版本化墓碑 CRDT `mistakeState: { [id]: { v, in: 0|1, ts } }`（永不 delete 鍵，自動推導回寫 `errorBook` 向下相容；計數表 `Math.max` 合併；Legacy Day-1 舊電腦快取自動以雲端 `errorBook` 為準且不反推歷史 `errorCounts`）。
+- **四重防污染守衛**：① `isSnapshotEmpty` 空本機禁覆蓋雲端（正式學員永久鎖死）、② `syncBeforePush` 先 `GET` 合併再 `PUT`、③ Firebase 空陣列 `undefined` 容錯、④ `updatedAt` 嚴格保真不覆寫 `Date.now()`。
+- **本站專屬異動**：保留既有 `resolvedErrCount` CRDT 機制，接入 `mistake_sync_core.js?v=20261227_1` 補齊 `isSnapshotEmpty` 空本機防覆蓋守衛與 `syncBeforePush` 先拉後推。

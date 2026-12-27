@@ -241,3 +241,10 @@
   - 第三態按鈕文案統一調整為「🔥 答錯數排序」（對應 `BoardSortCore` 預設標籤）。
   - 同步更新 `verify_mistake_resolve.js` Test 8（涵蓋 7 項靜態資產防快取版本檢查），資源版號全面推進至 `?v=20261220_1`。
 - **嚴禁回退保護**：嚴禁導入 `backdrop-filter`、`@media print` 強制隱藏排序列（`.bsc-sort-bar`）、絕不突變原始詞庫物件並維持 `_origNo` 淺拷貝排序及既有 `/g6_spelling_users`・`rex` 紀錄零污染。
+
+- [#MEM-20261227-SYNC] 導入 `MistakeSyncCore v1.0.0` 根治跨裝置錯題復活與污染（`verify_all_mistake_sync.js` 14/14 PASS，未 push）。
+
+### [#MEM-20261227-SYNC] 全體系錯題雲端同步根治結案 (2026-12-27)
+- 依 `/Users/shun/AI/plans/PLAN_sync_unification.md` 完成 `MistakeSyncCore v1.0.0`（SHA-256 `8a9ddd092a3f`，`?v=20261227_1`）導入與四重防污染守衛。
+- 摘要：保留既有 `resolvedErrCount` CRDT 機制，接入 `mistake_sync_core.js?v=20261227_1` 補齊 `isSnapshotEmpty` 空本機防覆蓋守衛與 `syncBeforePush` 先拉後推。
+- 驗證：`verify_core.js` 16/16、`verify_all_mistake_sync.js` 14/14 PASS；本機瀏覽器 `test1` 抽驗 Console 0 Error 且真實雲端 `g6_science_users/test1` 自動升級保真 `updatedAt`。

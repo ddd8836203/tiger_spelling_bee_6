@@ -385,7 +385,9 @@ function migrateLegacyDataToRex() {
 
 function loadUserProgress(uid = currentUser) {
     try {
-        if (typeof localStorage === 'undefined') return {};
+        if (typeof localStorage === 'undefined') {
+            return uid === currentUser ? normalizeProgressMap(userProgress) : {};
+        }
         const raw = localStorage.getItem(getUserKey('progress', uid));
         return raw ? normalizeProgressMap(JSON.parse(raw)) : {};
     } catch (e) {
@@ -405,7 +407,9 @@ function saveUserProgress(prog = userProgress, uid = currentUser) {
 
 function loadUserCourseProgress(uid = currentUser) {
     try {
-        if (typeof localStorage === 'undefined') return {};
+        if (typeof localStorage === 'undefined') {
+            return uid === currentUser ? normalizeProgressMap(userCourseProgress) : {};
+        }
         const raw = localStorage.getItem(getUserKey('course_progress', uid));
         return raw ? normalizeProgressMap(JSON.parse(raw)) : {};
     } catch (e) {
@@ -492,37 +496,125 @@ function setCloudStatusUI(status, text) {
 }
 
 let cloudTimer = null;
+const hasSyncedOnceMap = {};
+
+function getMistakeSyncCore() {
+    if (typeof window !== 'undefined' && window.MistakeSyncCore) return window.MistakeSyncCore;
+    if (typeof globalThis !== 'undefined' && globalThis.MistakeSyncCore) return globalThis.MistakeSyncCore;
+    if (typeof require === 'function') {
+        try { return require('./mistake_sync_core.js'); } catch (e) {}
+    }
+    return null;
+}
+
+function isPayloadEmpty(payload) {
+    const core = getMistakeSyncCore();
+    if (core && typeof core.isSnapshotEmpty === 'function') {
+        return core.isSnapshotEmpty(payload);
+    }
+    if (typeof MistakeSyncCore !== 'undefined' && typeof MistakeSyncCore.isSnapshotEmpty === 'function') {
+        return MistakeSyncCore.isSnapshotEmpty(payload);
+    }
+    return true;
+}
+
 function scheduleCloudPush() {
     if (!cloudDbUrl) return;
     setCloudStatusUI('syncing', '同步中');
     if (cloudTimer) clearTimeout(cloudTimer);
-    cloudTimer = setTimeout(() => pushToCloud(currentUser), 800);
+    const targetUid = currentUser;
+    cloudTimer = setTimeout(() => pushToCloud(targetUid), 800);
 }
 
-async function pushToCloud(uid = currentUser) {
+async function pullAndMergeCloudData(uid = currentUser) {
+    const base = cloudDbUrl.replace(/\/+$/, '');
+    const [resSb, resCourse] = await Promise.all([
+        fetch(`${base}/g6_spelling_users/${uid}.json`),
+        fetch(`${base}/g6_spelling_courses_users/${uid}.json`).catch(() => null)
+    ]);
+    if (!resSb.ok) throw new Error('HTTP ' + resSb.status);
+    const dataSb = await resSb.json();
+    const dataCourse = (resCourse && resCourse.ok) ? await resCourse.json().catch(() => null) : null;
+
+    let hadRemote = false;
+    if (dataSb && typeof dataSb === 'object') {
+        hadRemote = true;
+        const remoteSb = mergeCountsIntoRemoteProgress(dataSb.progress || {}, dataSb, getAllSpellingBeeWordsFlat());
+        const mergedSb = mergeProgressMaps(loadUserProgress(uid), remoteSb);
+        saveUserProgress(mergedSb, uid);
+    }
+
+    if (dataCourse && typeof dataCourse === 'object') {
+        hadRemote = true;
+        const remoteCourse = mergeCountsIntoRemoteProgress(dataCourse.progress || {}, dataCourse, getAllCourseWordsFlat());
+        const mergedCourse = mergeProgressMaps(loadUserCourseProgress(uid), remoteCourse);
+        saveUserCourseProgress(mergedCourse, uid);
+    }
+
+    hasSyncedOnceMap[uid] = true;
+    return { hadRemote, dataSb, dataCourse };
+}
+
+async function syncBeforePush(uid = currentUser) {
+    if (!cloudDbUrl) return false;
+    await pullAndMergeCloudData(uid);
+    return true;
+}
+
+async function pushToCloud(uid = currentUser, options = {}) {
     if (!cloudDbUrl) return;
     const base = cloudDbUrl.replace(/\/+$/, '');
-    const payload = buildCloudPayload(uid);
+    const opts = options && typeof options === 'object' ? options : {};
+
+    // 守衛 1：空本機防覆蓋（禁止尚未載入或空白本機 PUT 覆蓋雲端）
+    const preSbPayload = buildCloudPayload(uid);
     const courseWords = getAllCourseWordsFlat();
-    const coursePayload = courseWords.length > 0 ? buildCourseCloudPayload(uid) : null;
+    const preCoursePayload = courseWords.length > 0 ? buildCourseCloudPayload(uid) : null;
+
+    const allowSb = opts.pushSb !== undefined ? Boolean(opts.pushSb) : !isPayloadEmpty(preSbPayload);
+    const allowCourse = opts.pushCourse !== undefined
+        ? Boolean(opts.pushCourse)
+        : (Boolean(preCoursePayload) && !isPayloadEmpty(preCoursePayload));
+
+    if (!allowSb && !allowCourse) {
+        return;
+    }
+
     try {
         setCloudStatusUI('syncing', '上傳中');
-        const reqs = [
-            fetch(`${base}/g6_spelling_users/${uid}.json`, {
+
+        // 守衛 2：syncBeforePush 先拉後推（未完成首次同步或推送前一律先 GET 合併再 PUT）
+        if (!hasSyncedOnceMap[uid] || !opts.skipSyncBeforePush) {
+            await syncBeforePush(uid);
+        }
+
+        const payload = buildCloudPayload(uid);
+        const coursePayload = courseWords.length > 0 ? buildCourseCloudPayload(uid) : null;
+
+        const reqs = [];
+        if (allowSb && !isPayloadEmpty(payload)) {
+            reqs.push(fetch(`${base}/g6_spelling_users/${uid}.json`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
-            })
-        ];
-        if (coursePayload) {
+            }));
+        }
+        if (allowCourse && coursePayload && !isPayloadEmpty(coursePayload)) {
             reqs.push(fetch(`${base}/g6_spelling_courses_users/${uid}.json`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(coursePayload)
             }));
         }
+
+        if (reqs.length === 0) {
+            setCloudStatusUI('synced', '已同步');
+            return;
+        }
+
         const results = await Promise.all(reqs);
-        if (!results[0].ok) throw new Error('HTTP ' + results[0].status);
+        const failed = results.find(r => !r || !r.ok);
+        if (failed) throw new Error('HTTP ' + (failed ? failed.status : 'unknown'));
         setCloudStatusUI('synced', '已同步');
     } catch (e) {
         setCloudStatusUI('error', '離線');
@@ -556,38 +648,35 @@ async function syncFromCloud(uid = currentUser, notify = false) {
         setCloudStatusUI('', '本機');
         return;
     }
-    const base = cloudDbUrl.replace(/\/+$/, '');
     try {
         setCloudStatusUI('syncing', '同步中');
-        const [resSb, resCourse] = await Promise.all([
-            fetch(`${base}/g6_spelling_users/${uid}.json`),
-            fetch(`${base}/g6_spelling_courses_users/${uid}.json`).catch(() => null)
-        ]);
-        if (!resSb.ok) throw new Error('HTTP ' + resSb.status);
-        const dataSb = await resSb.json();
-        const dataCourse = (resCourse && resCourse.ok) ? await resCourse.json().catch(() => null) : null;
+        const preSbEmpty = isPayloadEmpty(buildCloudPayload(uid));
+        const courseWords = getAllCourseWordsFlat();
+        const preCourseEmpty = courseWords.length === 0 || isPayloadEmpty(buildCourseCloudPayload(uid));
 
-        let hadRemote = false;
-        if (dataSb && typeof dataSb === 'object') {
-            hadRemote = true;
-            const remoteSb = mergeCountsIntoRemoteProgress(dataSb.progress || {}, dataSb, getAllSpellingBeeWordsFlat());
-            const mergedSb = mergeProgressMaps(loadUserProgress(uid), remoteSb);
-            saveUserProgress(mergedSb, uid);
+        const { hadRemote } = await pullAndMergeCloudData(uid);
+
+        const canPushSb = !preSbEmpty;
+        const canPushCourse = !preCourseEmpty && courseWords.length > 0;
+        if (canPushSb || canPushCourse) {
+            await pushToCloud(uid, {
+                skipSyncBeforePush: true,
+                pushSb: canPushSb,
+                pushCourse: canPushCourse
+            });
+        } else {
+            setCloudStatusUI('synced', '已同步');
         }
 
-        if (dataCourse && typeof dataCourse === 'object') {
-            hadRemote = true;
-            const remoteCourse = mergeCountsIntoRemoteProgress(dataCourse.progress || {}, dataCourse, getAllCourseWordsFlat());
-            const mergedCourse = mergeProgressMaps(loadUserCourseProgress(uid), remoteCourse);
-            saveUserCourseProgress(mergedCourse, uid);
-        }
-
-        await pushToCloud(uid);
         refreshCurrentScreenUI();
         if (notify) {
-            showToast(hadRemote
-                ? `✅ 已從雲端同步【${getCurrentUserObj().name}】最新累積紀錄！`
-                : `☁️ 已將【${getCurrentUserObj().name}】本機進度備份至雲端！`);
+            if (hadRemote) {
+                showToast(`✅ 已從雲端同步【${getCurrentUserObj().name}】最新累積紀錄！`);
+            } else if (canPushSb || canPushCourse) {
+                showToast(`☁️ 已將【${getCurrentUserObj().name}】本機進度備份至雲端！`);
+            } else {
+                showToast(`☁️ 【${getCurrentUserObj().name}】雲端與本機目前皆無紀錄`);
+            }
         }
     } catch (e) {
         setCloudStatusUI('error', '離線');
@@ -756,6 +845,11 @@ function resetTestUser(uid) {
     localStorage.removeItem(getUserKey('progress', uid));
     localStorage.removeItem(getUserKey('course_progress', uid));
     localStorage.removeItem(getUserKey('recent_logs', uid));
+    delete hasSyncedOnceMap[uid];
+    if (cloudTimer) {
+        clearTimeout(cloudTimer);
+        cloudTimer = null;
+    }
     if (uid === currentUser) {
         userProgress = {};
         userCourseProgress = {};
@@ -3070,12 +3164,22 @@ if (typeof module !== 'undefined' && module.exports) {
         mergeProgressMaps,
         mergeCountsIntoRemoteProgress,
         buildPayloadFromList,
+        buildCloudPayload,
+        buildCourseCloudPayload,
+        isPayloadEmpty,
+        pushToCloud,
+        syncFromCloud,
+        syncBeforePush,
         recordAnswer,
         resolveMistakeById,
         setMistakeBankFilter,
-        setProgressForTest: (sbProg, courseProg) => {
-            userProgress = normalizeProgressMap(sbProg || {});
-            userCourseProgress = normalizeProgressMap(courseProg || {});
+        setHasSyncedOnceForTest: (uid, val) => {
+            hasSyncedOnceMap[uid || currentUser] = Boolean(val);
+        },
+        getHasSyncedOnceForTest: (uid) => Boolean(hasSyncedOnceMap[uid || currentUser]),
+        setProgressForTest: (sbProg, courseProg, uid = currentUser) => {
+            saveUserProgress(sbProg || {}, uid);
+            saveUserCourseProgress(courseProg || {}, uid);
         },
         getProgressForTest: () => ({ sb: userProgress, courses: userCourseProgress }),
         setCloudDbUrlForTest: (url) => {

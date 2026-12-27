@@ -178,12 +178,13 @@ const verMatch = appJs.match(/const WORD_DETAILS_VERSION = '([^']+)';/);
 assert(verMatch, 'WORD_DETAILS_VERSION constant not found in app.js');
 const ver = verMatch[1];
 const assetMatches = indexHtml.match(/\?v=[0-9_]+/g) || [];
-assert.strictEqual(assetMatches.length, 7, 'Expected 7 versioned assets in index.html');
+assert.strictEqual(assetMatches.length, 8, 'Expected 8 versioned assets in index.html');
 assert(indexHtml.includes('board_sort_core.js?v=20261220_1'), 'Missing board_sort_core.js?v=20261220_1');
 assert(indexHtml.includes('style.css?v=20261220_1'), 'Missing style.css?v=20261220_1');
-assert(indexHtml.includes('app.js?v=20261220_1'), 'Missing app.js?v=20261220_1');
+assert(indexHtml.includes('mistake_sync_core.js?v=20261227_1'), 'Missing mistake_sync_core.js?v=20261227_1');
+assert(indexHtml.includes('app.js?v=20261227_1'), 'Missing app.js?v=20261227_1');
 assetMatches.forEach(m => {
-  assert(m === `?v=${ver}` || m === '?v=20261220_1', `Unexpected asset version in index.html: ${m}`);
+  assert(m === `?v=${ver}` || m === '?v=20261220_1' || m === '?v=20261227_1', `Unexpected asset version in index.html: ${m}`);
 });
 assert(indexHtml.includes('id="btn-mistake-tab-active"'), 'Missing active mistake tab button in index.html');
 assert(indexHtml.includes('id="btn-mistake-tab-all"'), 'Missing all-history mistake tab button in index.html');
